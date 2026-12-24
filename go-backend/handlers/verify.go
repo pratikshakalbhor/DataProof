@@ -346,61 +346,76 @@ func VerifyFile(c *gin.Context) {
 				log.Printf("❌ Failed to insert verification history: %v", err)
 			}
 
-			// ── Persist the tampered (modified) document for forensic comparison ──
+			// Persist the tampered (modified) document for forensic comparison.
 			ext := strings.ToLower(filepath.Ext(header.Filename))
 			tamperedText := ""
 			if ext == ".docx" {
 				if t, e := utils.ExtractDocxTextFromBytes(fileBytes); e == nil {
 					tamperedText = t
+				} else {
+					log.Printf("[Verify] Warning: failed to extract tampered DOCX text for %s: %v", record.FileID, e)
 				}
 			} else if utils.IsTextFile(ext) {
 				tamperedText = string(fileBytes)
 			}
 
+			// Always persist tampered text (production-safe) even when local disk/IPFS is unavailable.
+			if tamperedText != "" {
+				if uErr := database.Exec(ctx,
+					`UPDATE documents SET tampered_text = $1, updated_at = NOW() WHERE file_id = $2`,
+					tamperedText, record.FileID); uErr != nil {
+					log.Printf("Failed to persist tampered_text for %s: %v", record.FileID, uErr)
+				}
+			}
+
 			// Save tampered file locally (dev mode)
+			tamperedStoragePath := ""
 			if utils.IsLocal() {
 				os.MkdirAll("tampered", 0755)
 				cleanName := strings.ReplaceAll(header.Filename, " ", "_")
 				tamperedPath := filepath.Join("tampered", record.FileID+"_"+cleanName)
 				if writeErr := os.WriteFile(tamperedPath, fileBytes, 0644); writeErr == nil {
-					// Update documents table with tampered_path and tampered_text
+					tamperedStoragePath = tamperedPath
 					if uErr := database.Exec(ctx,
-						`UPDATE documents SET tampered_path = $1, tampered_text = $2, updated_at = NOW()
-						 WHERE file_id = $3`,
-						tamperedPath, tamperedText, record.FileID); uErr != nil {
-						log.Printf("❌ Failed to update tampered_path/text: %v", uErr)
+						`UPDATE documents SET tampered_path = $1, updated_at = NOW() WHERE file_id = $2`,
+						tamperedPath, record.FileID); uErr != nil {
+						log.Printf("Failed to update tampered_path for %s: %v", record.FileID, uErr)
 					}
 				} else {
-					log.Printf("❌ Failed to write tampered file: %v", writeErr)
+					log.Printf("Failed to write tampered file for %s: %v", record.FileID, writeErr)
 				}
-			}
-
-			// Create document_versions record (version 2 = modified copy)
-			if uErr := database.Exec(ctx,
-				`INSERT INTO document_versions (document_id, version, hash, timestamp, storage_path, tx_hash, created_at)
-				 VALUES ($1, 2, $2, NOW(), $3, $4, NOW())`,
-				record.ID, newHash,
-				filepath.Join("tampered", record.FileID+"_"+strings.ReplaceAll(header.Filename, " ", "_")),
-				""); uErr != nil {
-				log.Printf("❌ Failed to insert document version: %v", uErr)
 			}
 
 			// Upload tampered file to IPFS for production access
 			if !utils.IsLocal() || record.IpfsCID != "" {
 				encTamp, encErr := utils.EncryptAES(fileBytes)
-				if encErr == nil {
+				if encErr != nil {
+					log.Printf("[Verify] Warning: failed to encrypt tampered file for IPFS upload (%s): %v", record.FileID, encErr)
+				} else {
 					_, tampCID, uploadErr := utils.UploadToPinata(encTamp, "tampered_"+record.Filename)
 					if uploadErr == nil {
 						if uErr := database.Exec(ctx,
-							`UPDATE documents SET tampered_cid = $1 WHERE file_id = $2`,
+							`UPDATE documents SET tampered_cid = $1, updated_at = NOW() WHERE file_id = $2`,
 							tampCID, record.FileID); uErr != nil {
-							log.Printf("❌ Failed to update tampered_cid: %v", uErr)
+							log.Printf("Failed to update tampered_cid for %s: %v", record.FileID, uErr)
+						} else {
+							log.Printf("[Verify] Tampered file uploaded to IPFS: %s", tampCID)
 						}
-						log.Printf("[Verify] ✅ Tampered file uploaded to IPFS: %s", tampCID)
 					} else {
-						log.Printf("[Verify] ⚠️ Tampered IPFS upload failed: %v", uploadErr)
+						log.Printf("[Verify] Warning: tampered IPFS upload failed for %s: %v", record.FileID, uploadErr)
 					}
 				}
+			}
+
+			// Create document_versions record (version 2 = modified copy). Best-effort.
+			if tamperedStoragePath == "" {
+				tamperedStoragePath = record.TamperedPath
+			}
+			if uErr := database.Exec(ctx,
+				`INSERT INTO document_versions (document_id, version, hash, timestamp, storage_path, tx_hash, created_at)
+				 VALUES ($1, 2, $2, NOW(), $3, $4, NOW())`,
+				record.ID, newHash, tamperedStoragePath, ""); uErr != nil {
+				log.Printf("[Verify] Warning: could not insert tampered document version for %s: %v", record.FileID, uErr)
 			}
 		}
 

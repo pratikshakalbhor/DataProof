@@ -812,17 +812,14 @@ func DownloadModified(c *gin.Context) {
 	if record.TamperedCID != "" {
 		data, err := utils.FetchFromIPFS(record.TamperedCID)
 		if err == nil && len(data) > 0 {
-			// IPFS stores encrypted tampered file; decrypt it
-			decrypted, decErr := utils.DecryptAES(data)
-			if decErr == nil {
-				data = decrypted
-			}
+			// FetchFromIPFS returns decrypted bytes.
 			c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 			c.Header("Content-Type", mimeType)
 			c.Header("Access-Control-Expose-Headers", "Content-Disposition")
 			c.Data(http.StatusOK, mimeType, data)
 			return
 		}
+		log.Printf("Failed to fetch tampered file from IPFS (cid=%s, fileId=%s): %v", record.TamperedCID, fileID, err)
 	}
 
 	c.JSON(http.StatusNotFound, gin.H{

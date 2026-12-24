@@ -24,7 +24,7 @@ func RegisterRoutes(r *gin.Engine, sm *auth.SessionManager) {
 	{
 		authGroup.POST("/nonce", handlers.AuthNonce)
 		authGroup.POST("/verify", handlers.AuthVerify)
-		authGroup.POST("/logout", handlers.AuthLogout)
+		authGroup.POST("/logout", middleware.AuthMiddleware(sm), handlers.AuthLogout)
 		authGroup.GET("/session", middleware.AuthMiddleware(sm), handlers.AuthSession)
 	}
 

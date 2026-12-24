@@ -24,6 +24,16 @@ import (
 )
 
 // ── Helpers ──────────────────────────────────────────────────
+
+func countType(changes []map[string]interface{}, typ string) int {
+	n := 0
+	for _, c := range changes {
+		if c["type"] == typ {
+			n++
+		}
+	}
+	return n
+}
 func sha256Hex(data []byte) string {
 	h := sha256.Sum256(data)
 	return fmt.Sprintf("%x", h)
@@ -205,11 +215,15 @@ func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 	if record.BackupPath != "" {
 		raw, err := os.ReadFile(record.BackupPath)
 		if err == nil {
-			decrypted, err := utils.DecryptAES(raw)
-			if err == nil {
+			decrypted, decErr := utils.DecryptAES(raw)
+			if decErr == nil {
 				return decrypted, nil
 			}
-			return raw, nil
+			if isTextContent(raw) || strings.EqualFold(filepath.Ext(record.Filename), ".docx") {
+				fmt.Printf("[readOriginal] Warning: backup decryption failed for %s, using raw bytes: %v\n", record.FileID, decErr)
+				return raw, nil
+			}
+			return nil, fmt.Errorf("backup found but decryption failed: %w", decErr)
 		}
 	}
 
@@ -217,11 +231,15 @@ func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 	if record.BackupPath == "" && record.FileID != "" {
 		derived, err := os.ReadFile(filepath.Join("backup", record.FileID+"_original"+filepath.Ext(record.Filename)))
 		if err == nil {
-			decrypted, derr := utils.DecryptAES(derived)
-			if derr == nil {
+			decrypted, decErr := utils.DecryptAES(derived)
+			if decErr == nil {
 				return decrypted, nil
 			}
-			return derived, nil
+			if isTextContent(derived) || strings.EqualFold(filepath.Ext(record.Filename), ".docx") {
+				fmt.Printf("[readOriginal] Warning: derived backup decryption failed for %s, using raw bytes: %v\n", record.FileID, decErr)
+				return derived, nil
+			}
+			return nil, fmt.Errorf("derived backup found but decryption failed: %w", decErr)
 		}
 	}
 
@@ -323,6 +341,30 @@ func ForensicCompare(c *gin.Context) {
 	// ── Read ORIGINAL from IPFS (primary) or local backup (fallback) ──
 	origBytes, err := readOriginalBytes(record)
 	if err != nil {
+		storedOrigText := strings.TrimSpace(record.ExtractedText)
+		storedTampText := strings.TrimSpace(record.TamperedText)
+		if storedOrigText != "" && storedTampText != "" {
+			changes := generateLineDiff(storedOrigText, storedTampText)
+			score := riskScore([]byte(storedOrigText), []byte(storedTampText))
+			level := riskLevel(score)
+			status := record.Status
+			if storedOrigText != storedTampText {
+				status = "tampered"
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success": true, "tamperedAvailable": true, "comparisonMode": "text-only", "textOnlyFallback": true,
+				"tamperedMessage": "Text-only comparison fallback: original binary unavailable; using stored extracted texts.",
+				"fileId": record.FileID, "fileName": record.Filename, "mimeType": detectMime(record.Filename),
+				"originalText": storedOrigText, "tamperedText": storedTampText, "original": storedOrigText, "modified": storedTampText,
+				"originalHash": strings.ToLower(strings.TrimPrefix(record.OriginalHash, "0x")), "modifiedHash": "",
+				"txHash": record.TxHash, "status": status, "riskScore": score, "riskLevel": level,
+				"isBinary": false, "isTextComparable": true, "isIdentical": storedOrigText == storedTampText,
+				"diff": changes, "changes": changes,
+				"changeSummary": map[string]interface{}{"totalChanges": len(changes), "hasChanges": len(changes) > 0, "addedLines": countType(changes, "added"), "removedLines": countType(changes, "removed"), "modifiedLines": countType(changes, "modified")},
+				"walletAddress": record.WalletAddress, "uploadedAt": record.UploadedAt, "fileSize": record.FileSize,
+			})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": "Original file not found: " + err.Error(),
 			"hint":  "File may not have been uploaded to IPFS during initial upload.",
@@ -340,43 +382,51 @@ func ForensicCompare(c *gin.Context) {
 	fmt.Printf("[ForensicCompare] fileId=%s orig=%d bytes tamp=%d bytes available=%v origHash=%s\n",
 		fileId, len(origBytes), len(tampBytes), tamperedAvailable, origHash[:16])
 
-	// ── No tampered version ──
+	// No tampered version / text-only fallback.
 	if !tamperedAvailable {
-		// If the DB status already says tampered but we can't find the file,
-		// still reflect the known tampered state rather than claiming SECURE.
-		riskScore := 0
-		riskLevel := "SECURE"
+		storedOrigText := strings.TrimSpace(record.ExtractedText)
+		storedTampText := strings.TrimSpace(record.TamperedText)
+		if storedOrigText == "" {
+			storedOrigText = origText
+		}
+		if storedOrigText != "" && storedTampText != "" {
+			changes := generateLineDiff(storedOrigText, storedTampText)
+			score := riskScore([]byte(storedOrigText), []byte(storedTampText))
+			level := riskLevel(score)
+			status := record.Status
+			if storedOrigText != storedTampText {
+				status = "tampered"
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success": true, "tamperedAvailable": true, "comparisonMode": "text-only", "textOnlyFallback": true,
+				"tamperedMessage": "Text-only comparison fallback: using stored extracted texts (binary tampered file unavailable).",
+				"fileId": record.FileID, "fileName": record.Filename, "mimeType": mimeType,
+				"originalText": storedOrigText, "tamperedText": storedTampText, "original": storedOrigText, "modified": storedTampText,
+				"originalHash": origHash, "modifiedHash": "", "txHash": record.TxHash, "status": status, "riskScore": score, "riskLevel": level,
+				"isBinary": false, "isTextComparable": true, "isIdentical": storedOrigText == storedTampText,
+				"diff": changes, "changes": changes,
+				"changeSummary": map[string]interface{}{"totalChanges": len(changes), "hasChanges": len(changes) > 0, "addedLines": countType(changes, "added"), "removedLines": countType(changes, "removed"), "modifiedLines": countType(changes, "modified")},
+				"walletAddress": record.WalletAddress, "uploadedAt": record.UploadedAt, "fileSize": record.FileSize,
+			})
+			return
+		}
+		riskScoreVal := 0
+		riskLevelVal := "SECURE"
 		displayStatus := record.Status
 		if strings.EqualFold(record.Status, "tampered") {
-			riskScore = 75
-			riskLevel = "HIGH"
+			riskScoreVal = 75
+			riskLevelVal = "HIGH"
 			displayStatus = "tampered"
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"success":           true,
-			"tamperedAvailable": false,
-			"tamperedMessage":   "No modified document available for comparison. Upload a modified copy to generate a forensic diff.",
-			"fileId":            record.FileID,
-			"fileName":          record.Filename,
-			"mimeType":          mimeType,
-			"originalText":      origText,
-			"original":          origText,
-			"modified":          "",
-			"tamperedText":      "",
-			"originalHash":      origHash,
-			"modifiedHash":      "",
-			"txHash":            record.TxHash,
-			"status":            displayStatus,
-			"riskScore":         riskScore,
-			"riskLevel":         riskLevel,
-			"isBinary":          !isTextContent(origBytes),
-			"isTextComparable":  origText != "",
-			"isIdentical":       true,
-			"walletAddress":     record.WalletAddress,
-			"uploadedAt":        record.UploadedAt,
-			"fileSize":          record.FileSize,
-			"diff":              []interface{}{},
-			"changes":           []interface{}{},
+			"success": true, "tamperedAvailable": false,
+			"tamperedMessage": "No modified document available for comparison. Upload a modified copy to generate a forensic diff.",
+			"fileId": record.FileID, "fileName": record.Filename, "mimeType": mimeType,
+			"originalText": origText, "original": origText, "modified": "", "tamperedText": "",
+			"originalHash": origHash, "modifiedHash": "", "txHash": record.TxHash, "status": displayStatus,
+			"riskScore": riskScoreVal, "riskLevel": riskLevelVal, "isBinary": !isTextContent(origBytes), "isTextComparable": origText != "", "isIdentical": true,
+			"walletAddress": record.WalletAddress, "uploadedAt": record.UploadedAt, "fileSize": record.FileSize,
+			"diff": []interface{}{}, "changes": []interface{}{},
 		})
 		return
 	}
@@ -528,7 +578,8 @@ func ForensicRestore(c *gin.Context) {
 	c.Header("Content-Disposition",
 		fmt.Sprintf(`attachment; filename="RESTORED_%s"`, record.Filename))
 	c.Header("Content-Type", mimeType)
-	c.Header("Access-Control-Expose-Headers", "Content-Disposition")
+	c.Header("X-Checksum-SHA256", recoveredHash)
+	c.Header("Access-Control-Expose-Headers", "Content-Disposition, X-Checksum-SHA256")
 	c.Data(http.StatusOK, mimeType, origBytes)
 }
 

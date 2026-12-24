@@ -24,24 +24,17 @@ type PinataResponse struct {
 //   - The raw CID string
 //   - Any error
 //
-// No mock fallback — if PINATA_JWT is missing or the upload fails the error
+// No mock fallback: if PINATA_JWT is missing or the upload fails the error
 // is propagated so the caller can respond with a proper 500/503.
 func UploadToPinata(fileData []byte, filename string) (string, string, error) {
-	// Environment Variable Connection:
-	// Reads PINATA_JWT for authenticated API requests to Pinata.
-	// File: utils/pinata.go
-	// Security: This is a sensitive secret. Storing it in the environment ensures
-	// it only exists in the server's memory.
 	jwt := os.Getenv("PINATA_JWT")
 	if jwt == "" {
-		return "", "", fmt.Errorf("PINATA_JWT environment variable is not set — cannot upload to IPFS")
+		return "", "", fmt.Errorf("PINATA_JWT environment variable is not set - cannot upload to IPFS")
 	}
 
-	// ── Build multipart/form-data body ───────────────────────────────────────
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
-	// File field
 	part, err := writer.CreateFormFile("file", filename)
 	if err != nil {
 		return "", "", fmt.Errorf("pinata: create form file: %w", err)
@@ -50,14 +43,16 @@ func UploadToPinata(fileData []byte, filename string) (string, string, error) {
 		return "", "", fmt.Errorf("pinata: write file part: %w", err)
 	}
 
-	// Metadata
-	metadata := fmt.Sprintf(`{"name":"%s","keyvalues":{"app":"ChainSeal"}}`, filename)
+	metadata := fmt.Sprintf(`{"name":"%s","keyvalues":{"app":"DataProof"}}`, filename)
 	_ = writer.WriteField("pinataMetadata", metadata)
 	_ = writer.WriteField("pinataOptions", `{"cidVersion":1}`)
 	writer.Close()
 
-	// ── HTTP request ─────────────────────────────────────────────────────────
-	req, err := http.NewRequest("POST", "https://api.pinata.cloud/pinning/pinFileToIPFS", body)
+	apiURL := os.Getenv("PINATA_API_URL")
+	if apiURL == "" {
+		apiURL = "https://api.pinata.cloud/pinning/pinFileToIPFS"
+	}
+	req, err := http.NewRequest("POST", apiURL, body)
 	if err != nil {
 		return "", "", fmt.Errorf("pinata: build request: %w", err)
 	}
@@ -73,10 +68,9 @@ func UploadToPinata(fileData []byte, filename string) (string, string, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(resp.Body)
-		return "", "", fmt.Errorf("pinata: upload rejected (status %d): %s", resp.StatusCode, string(raw))
+		return "", "", fmt.Errorf("pinata: upload rejected (status %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 
-	// ── Parse response ───────────────────────────────────────────────────────
 	var pinataResp PinataResponse
 	if err := json.NewDecoder(resp.Body).Decode(&pinataResp); err != nil {
 		return "", "", fmt.Errorf("pinata: parse response: %w", err)
@@ -93,7 +87,6 @@ func UploadToPinata(fileData []byte, filename string) (string, string, error) {
 	return fullURL, pinataResp.IpfsHash, nil
 }
 
-// getGatewayURL correctly builds the URL without duplicate /ipfs/ or double slashes
 func getGatewayURL(gateway, cid string) string {
 	gateway = strings.TrimRight(gateway, "/")
 	if strings.HasSuffix(gateway, "/ipfs") {
@@ -102,23 +95,33 @@ func getGatewayURL(gateway, cid string) string {
 	return fmt.Sprintf("%s/ipfs/%s", gateway, cid)
 }
 
-// FetchFromIPFS fetches decrypted file bytes for a given CID.
-// It fetches from the Pinata gateway (or fallbacks), decrypts with AES, and returns raw bytes.
-func FetchFromIPFS(cid string) ([]byte, error) {
+func isLikelyValidCID(cid string) bool {
 	if cid == "" || strings.HasPrefix(cid, "local-only") {
-		return nil, fmt.Errorf("IPFS: skip fetch for local-only CID: %s", cid)
+		return false
 	}
+	if len(cid) < 10 || len(cid) > 200 {
+		return false
+	}
+	for _, r := range cid {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			continue
+		}
+		switch r {
+		case '-', '_':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
 
-	// Get configured gateway
+func defaultIPFSGateways() []string {
 	configGateway := os.Getenv("PINATA_GATEWAY")
 	if configGateway == "" {
 		configGateway = "https://gateway.pinata.cloud"
 	}
-
-	// Build candidate gateways list (removing duplicates while preserving order)
-	candidateGateways := []string{configGateway}
-
-	// Standard public fallback gateways
+	candidates := []string{configGateway}
 	fallbacks := []string{
 		"https://ipfs.io",
 		"https://gateway.pinata.cloud",
@@ -126,29 +129,66 @@ func FetchFromIPFS(cid string) ([]byte, error) {
 		"https://dweb.link",
 	}
 	for _, fb := range fallbacks {
-		// Avoid adding configGateway twice
 		if strings.TrimRight(fb, "/") != strings.TrimRight(configGateway, "/") {
-			candidateGateways = append(candidateGateways, fb)
+			candidates = append(candidates, fb)
+		}
+	}
+	// In tests/local controlled mode, allow disabling public fallbacks.
+	if os.Getenv("IPFS_DISABLE_FALLBACKS") == "true" {
+		return []string{configGateway}
+	}
+	return candidates
+}
+
+// FetchFromIPFS fetches encrypted file bytes for a given CID, decrypts them with AES,
+// and returns the original plaintext bytes.
+func FetchFromIPFS(cid string) ([]byte, error) {
+	return FetchFromIPFSWithGateways(cid, defaultIPFSGateways())
+}
+
+// FetchFromIPFSWithGateways is like FetchFromIPFS but allows callers/tests to control gateways.
+func FetchFromIPFSWithGateways(cid string, gateways []string) ([]byte, error) {
+	cid = strings.TrimSpace(cid)
+	if cid == "" || strings.HasPrefix(cid, "local-only") {
+		return nil, fmt.Errorf("IPFS: invalid or local-only CID: %q", cid)
+	}
+	if !isLikelyValidCID(cid) {
+		return nil, fmt.Errorf("IPFS: invalid CID format: %q", cid)
+	}
+	if len(gateways) == 0 {
+		return nil, fmt.Errorf("IPFS: no gateways configured")
+	}
+
+	clientTimeout := 20 * time.Second
+	if t := strings.TrimSpace(os.Getenv("IPFS_FETCH_TIMEOUT_SECONDS")); t != "" {
+		// keep it simple; ignore parse errors and use default
+		if d, err := time.ParseDuration(t + "s"); err == nil && d > 0 {
+			clientTimeout = d
 		}
 	}
 
 	var lastErr error
-	for _, gw := range candidateGateways {
+	for _, gw := range gateways {
+		gw = strings.TrimSpace(gw)
+		if gw == "" {
+			continue
+		}
 		gwURL := getGatewayURL(gw, cid)
-		fmt.Printf("[IPFS] Trying to fetch CID %s from gateway: %s\n", cid, gw)
+		fmt.Printf("[IPFS] Fetching CID %s from gateway: %s\n", cid, gw)
 
-		client := &http.Client{Timeout: 20 * time.Second} // Shorter timeout per gateway so we fallback quickly
+		client := &http.Client{Timeout: clientTimeout}
 		resp, err := client.Get(gwURL)
 		if err != nil {
-			lastErr = fmt.Errorf("gateway %s error: %w", gw, err)
-			fmt.Printf("[IPFS] ⚠️ Failed for %s: %v\n", gw, err)
+			lastErr = fmt.Errorf("gateway %s request failed: %w", gw, err)
+			fmt.Printf("[IPFS] request failed for %s: %v\n", gw, err)
 			continue
 		}
 
 		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			resp.Body.Close()
-			lastErr = fmt.Errorf("gateway %s returned status %d", gw, resp.StatusCode)
-			fmt.Printf("[IPFS] ⚠️ Status %d for %s\n", resp.StatusCode, gw)
+			lastErr = fmt.Errorf("gateway %s returned status %d: %s", gw, resp.StatusCode, strings.TrimSpace(string(body)))
+			fmt.Printf("[IPFS] status %d from %s\n", resp.StatusCode, gw)
 			continue
 		}
 
@@ -158,20 +198,22 @@ func FetchFromIPFS(cid string) ([]byte, error) {
 			lastErr = fmt.Errorf("gateway %s read error: %w", gw, err)
 			continue
 		}
+		if len(encryptedData) == 0 {
+			lastErr = fmt.Errorf("gateway %s returned empty body", gw)
+			continue
+		}
 
-		// Decrypt AES-GCM
 		decrypted, err := DecryptAES(encryptedData)
 		if err != nil {
-			// If decryption fails, the data is invalid/tampered or encryption key is wrong.
-			// However, since we encrypt files during upload, all valid files on IPFS should decrypt.
-			// Let's print a warning and return error immediately to avoid trying other gateways
-			// since the file content was downloaded successfully but decryption failed.
 			return nil, fmt.Errorf("IPFS: data downloaded from %s but AES decryption failed: %w", gw, err)
 		}
 
-		fmt.Printf("[IPFS] ✅ Successfully fetched and decrypted from %s\n", gw)
+		fmt.Printf("[IPFS] Successfully fetched and decrypted from %s\n", gw)
 		return decrypted, nil
 	}
 
-	return nil, fmt.Errorf("IPFS: all gateways failed to fetch CID %s. Last error: %v", cid, lastErr)
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no gateway attempts were made")
+	}
+	return nil, fmt.Errorf("IPFS: all gateways failed to fetch CID %s: %w", cid, lastErr)
 }

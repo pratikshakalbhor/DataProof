@@ -146,7 +146,7 @@ func AuthVerify(c *gin.Context) {
 	})
 }
 
-// AuthLogout — POST /api/auth/logout
+// AuthLogout - POST /api/auth/logout
 // Invalidates the current session.
 func AuthLogout(c *gin.Context) {
 	wallet := walletAddressFromContext(c)
@@ -155,10 +155,18 @@ func AuthLogout(c *gin.Context) {
 		return
 	}
 
-	// Delete sessions from PostgreSQL
+	// Delete session(s) from PostgreSQL (prefer the specific token hash).
 	ctx, cancel := contextWithTimeout()
 	defer cancel()
-	_ = database.Exec(ctx, "DELETE FROM auth_sessions WHERE address = $1", wallet)
+	if hashVal, ok := c.Get("sessionTokenHash"); ok {
+		if hashStr, ok2 := hashVal.(string); ok2 && hashStr != "" {
+			_ = database.Exec(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", hashStr)
+		} else {
+			_ = database.Exec(ctx, "DELETE FROM auth_sessions WHERE address = $1", wallet)
+		}
+	} else {
+		_ = database.Exec(ctx, "DELETE FROM auth_sessions WHERE address = $1", wallet)
+	}
 
 	LogAudit(wallet, "", "", "USER_LOGOUT", "", 0, "User logged out")
 

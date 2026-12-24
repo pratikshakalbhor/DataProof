@@ -120,7 +120,71 @@ const getContract = async (address, abi, needSigner = false) => {
   return new ethers.Contract(address, abi, provider);
 };
 
-// ─── MAIN SEAL FUNCTION ──────────────────────────────────────
+// --- MAIN SEAL FUNCTION -------------------------------------------------------
+const formatEthersError = (err) => {
+  const reason = err?.reason || err?.shortMessage || err?.data?.message || err?.info?.error?.message || err?.message || 'Unknown blockchain error';
+  // Common CryptoVault revert reasons from contract:
+  // "Not authorized to upload", "File already sealed", "Invalid file size", "File too large",
+  // "File ID required", "File hash required", "Not an authorized issuer", "Invalid issuer"
+  return reason;
+};
+
+const preflightSealOnChain = async (contract, signerAddress, fileData) => {
+  const {
+    fileId, filename, fileHash, ipfsCID, encryptedHash, mongoDbRef, cloudinaryUrl, fileSize, isIssuerCert, issuer,
+  } = fileData;
+
+  // Read-only preflight checks (best-effort, clear errors).
+  try {
+    const [isUploader, owner] = await Promise.all([
+      contract.isAuthorizedUploader(signerAddress),
+      contract.getOwner(),
+    ]);
+    const isOwner = String(owner).toLowerCase() === String(signerAddress).toLowerCase();
+
+    if (isIssuerCert) {
+      const isIssuer = await contract.isAuthorizedIssuer(signerAddress);
+      if (!isIssuer && !isOwner) {
+        throw new Error('Blockchain preflight failed: connected wallet is not an authorized issuer for this contract.');
+      }
+    } else {
+      if (!isUploader && !isOwner) {
+        throw new Error('Blockchain preflight failed: connected wallet is not authorized to upload/seal on this contract (authorized uploader or owner required).');
+      }
+    }
+  } catch (e) {
+    // If the contract doesn't expose these methods (older ABI/deploy), continue to staticCall.
+    if (String(e?.message || '').includes('Blockchain preflight failed:')) throw e;
+    console.warn('[blockchain] preflight auth check skipped:', e?.message || e);
+  }
+
+  // Check for existing seal to produce a meaningful message.
+  try {
+    await contract.getFile(fileId);
+    // If getFile succeeds, the file already exists on-chain.
+    throw new Error('Blockchain preflight failed: file is already sealed on-chain for this fileId.');
+  } catch (e) {
+    if (String(e?.message || '').includes('already sealed')) throw e;
+    // Expected when not found (contract reverts "File not found"). Continue.
+  }
+
+  // Static call to surface exact revert reason without spending gas.
+  try {
+    if (isIssuerCert && issuer) {
+      await contract.sealIssuerCertificate.staticCall(
+        fileId, filename, fileHash, ipfsCID, encryptedHash, mongoDbRef, cloudinaryUrl, fileSize, issuer
+      );
+    } else {
+      await contract.sealFile.staticCall(
+        fileId, filename, fileHash, ipfsCID, encryptedHash, mongoDbRef, cloudinaryUrl, fileSize
+      );
+    }
+  } catch (e) {
+    const reason = formatEthersError(e);
+    throw new Error(`Blockchain preflight (static call) reverted: ${reason}`);
+  }
+};
+
 export const sealFileOnBlockchain = async (fileData) => {
   if (!window.ethereum) throw new Error('MetaMask not installed!');
   if (!CRYPTO_VAULT_CONTRACT_ADDRESS) {
@@ -140,10 +204,19 @@ export const sealFileOnBlockchain = async (fileData) => {
 
   if (!fileHash || fileHash.length < 16) throw new Error('Invalid file hash');
   if (fileSize <= 0) throw new Error('File size must be greater than 0');
+  if (!fileId) throw new Error('File ID is required for blockchain sealing');
 
   const contract = await getContract(CRYPTO_VAULT_CONTRACT_ADDRESS, CRYPTO_VAULT_ABI, true);
+  const signerAddress = await (await contract.runner.getAddress());
+
+  const normalized = {
+    fileId, filename, fileHash, ipfsCID, encryptedHash, mongoDbRef, cloudinaryUrl, fileSize, isIssuerCert, issuer,
+  };
 
   try {
+    // Preflight: catches authorization/already-sealed/argument issues with a clear message.
+    await preflightSealOnChain(contract, signerAddress, normalized);
+
     let tx;
     if (isIssuerCert && issuer) {
       tx = await contract.sealIssuerCertificate(
@@ -169,15 +242,15 @@ export const sealFileOnBlockchain = async (fileData) => {
       isIssuerCert,
     };
   } catch (err) {
-    console.error('[blockchain] ❌ Smart contract error:', err);
-    if (err.data && err.data.message) {
-      console.error('[blockchain] 🚨 Revert reason:', err.data.message);
-    }
-    throw err;
+    console.error('[blockchain] Smart contract error:', err);
+    const reason = formatEthersError(err);
+    // Preserve original error for debugging but surface meaningful message.
+    const wrapped = new Error(reason);
+    wrapped.cause = err;
+    throw wrapped;
   }
 };
 
-// ─── VERIFY FILE ON CHAIN ────────────────────────────────────
 export const verifyFileOnChain = async (fileHash) => {
   if (!window.ethereum) {
     return { success: false, valid: false, state: 'NETWORK_UNAVAILABLE', error: 'MetaMask not found' };

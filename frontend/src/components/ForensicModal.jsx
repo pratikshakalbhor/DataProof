@@ -694,6 +694,15 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                 {/* DIFF TAB */}
                 {tab === 'diff' && (
                   <div className="forensic-diff-wrap">
+                    {data.textOnlyFallback && (
+                      <div style={{
+                        padding:'10px 14px', marginBottom:12, borderRadius:10,
+                        background:'rgba(245,158,11,.10)', border:'1px solid rgba(245,158,11,.35)',
+                        color:'#fcd34d', fontSize:12, fontWeight:700
+                      }}>
+                        Text-only comparison fallback (stored extracted texts). Original/tampered binary file was unavailable, so this view uses persisted text evidence.
+                      </div>
+                    )}
                     {data.tamperedAvailable && changes && changes.length > 0 && (
                       <div style={{
                         display:'flex', alignItems:'center', gap:10,
