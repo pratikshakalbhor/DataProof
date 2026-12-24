@@ -102,7 +102,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
     if (!window.confirm(`Restore "${name}" to its original blockchain-sealed state? This will overwrite the locally modified version.`)) return;
     setProcessing(fileId);
     try {
-      await restoreFile(fileId, walletAddress);
+      await restoreFile(fileId, name);
       toast.success(`${name} successfully restored!`);
       await fetchFiles();
     } catch (err) {

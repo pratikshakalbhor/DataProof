@@ -434,6 +434,9 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
   const [tab,       setTab]       = useState('diff');
   const [restoring, setRestoring] = useState(false);
   const [restored,  setRestored]  = useState(false);
+  const [reattachFile, setReattachFile] = useState(null);
+  const [reattaching, setReattaching] = useState(false);
+  const [reattachMsg, setReattachMsg] = useState('');
   const [currentChange, setCurrentChange] = useState(0);
 
   const cancelRef = useRef(null);
@@ -506,22 +509,65 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
     };
   }, [fetchData]);
 
+  const parseBlobError = async (e, fallback) => {
+    const resp = e?.response;
+    if (resp?.data instanceof Blob) {
+      try {
+        const text = await resp.data.text();
+        try {
+          const j = JSON.parse(text);
+          const code = j?.code ? ` [${j.code}]` : '';
+          const hint = j?.hint ? ` (${j.hint})` : '';
+          return `HTTP ${resp.status}: ${j?.error || j?.message || text}${code}${hint}`;
+        } catch {
+          return `HTTP ${resp.status}: ${text || fallback}`;
+        }
+      } catch { /* ignore */ }
+    }
+    if (resp?.status) return `HTTP ${resp.status}: ${resp?.data?.error || e?.message || fallback}`;
+    return e?.message || fallback;
+  };
+
   const handleRestore = async () => {
     setRestoring(true);
+    setError('');
     try {
       const res = await apiClient.post(`/restore/${encodeURIComponent(fileId)}`, {}, { responseType: 'blob' });
       const blob = res.data;
+      const cd = res.headers?.['content-disposition'] || '';
+      let serverName = '';
+      const m = /filename="?([^";]+)"?/i.exec(cd);
+      if (m && m[1]) serverName = m[1];
+      const name = serverName || `RESTORED_${data?.fileName || filename || 'document'}`;
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `RESTORED_${data?.fileName || filename}`;
+      a.download = name;
       document.body.appendChild(a); a.click();
       document.body.removeChild(a); URL.revokeObjectURL(url);
       setRestored(true); onRestored?.(); await fetchData();
     } catch(e) {
-      setError('Restore failed: ' + e.message);
+      setError('Restore failed: ' + await parseBlobError(e, 'Restore request failed'));
     } finally {
       setRestoring(false);
+    }
+  };
+
+  const handleReattachOriginal = async () => {
+    if (!reattachFile) { setReattachMsg('Select the original file to reattach.'); return; }
+    setReattaching(true); setReattachMsg('');
+    try {
+      const { reattachOriginalFile } = await import('../utils/api');
+      await reattachOriginalFile(fileId, reattachFile);
+      setReattachMsg('Original reattached successfully. You can now download the exact original.');
+      setReattachFile(null);
+      setRestored(false);
+      onRestored?.();
+      await fetchData();
+    } catch (e) {
+      setReattachMsg('Reattach failed: ' + (e.message || 'Unknown error'));
+    } finally {
+      setReattaching(false);
     }
   };
 
@@ -546,8 +592,12 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
 
   const changes          = data?.changes || data?.diff || [];
   const isCritical        = data?.riskLevel === 'CRITICAL' || data?.riskLevel === 'HIGH';
-  const canRestore = (data?.status === 'tampered' || !data?.isIdentical)
-                        && !restored;
+  const canRestore = (data?.status === 'tampered' || !data?.isIdentical) && !restored;
+
+  const originalUnavailable = !!(
+    (typeof error === 'string' && /ORIGINAL_BYTES_UNAVAILABLE|ORIGINAL_DECRYPT_FAILED|ORIGINAL_INTEGRITY_FAILED|Original file not available|original binary unavailable/i.test(error)) ||
+    (data?.textOnlyFallback && /original binary unavailable/i.test(data?.tamperedMessage || ''))
+  );
   const origName  = data?.fileName || filename || fileId;
   const tampName  = `${origName} (modified)`;
 
@@ -899,6 +949,21 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                     <Link size={14} style={{marginRight:6}}/>Blockchain Proof
                   </motion.a>
                 )}
+                {originalUnavailable && (
+                  <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+                    <input
+                      type="file"
+                      accept=".docx,.pdf,.txt,.md,.png,.jpg,.jpeg"
+                      onChange={(e)=>{ setReattachFile(e.target.files?.[0] || null); setReattachMsg(''); }}
+                      style={{maxWidth:220,color:'#cbd5e1',fontSize:12}}
+                    />
+                    <motion.button whileHover={{scale:1.03}} whileTap={{scale:0.97}}
+                      disabled={reattaching || !reattachFile} onClick={handleReattachOriginal} className="btn-restore">
+                      {reattaching ? 'Reattaching?' : 'Reattach Original'}
+                    </motion.button>
+                  </div>
+                )}
+                {reattachMsg && <span style={{fontSize:12,color:reattachMsg.startsWith('Reattach failed')||reattachMsg.startsWith('Select') ? '#f87171' : '#34d399',maxWidth:420}}>{reattachMsg}</span>}
                 {canRestore && (
                   <motion.button whileHover={{scale:1.03}} whileTap={{scale:0.97}}
                     disabled={restoring} onClick={handleRestore} className="btn-restore">

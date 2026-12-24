@@ -75,6 +75,7 @@ func RegisterRoutes(r *gin.Engine, sm *auth.SessionManager) {
 
 		// Restore
 		secured.POST("/restore/:fileId", middleware.ResourceOwner("file"), handlers.ForensicRestore)
+		secured.POST("/restore/:fileId/reattach-original", middleware.ResourceOwner("file"), handlers.ReattachOriginal)
 
 		// Forensic
 		secured.GET("/file/forensic-compare/:fileId", middleware.ResourceOwner("file"), handlers.ForensicCompare)

@@ -136,20 +136,71 @@ export const restoreFromArchive = async (fileId, wallet) => {
 // ─────────────────────────────────────────
 // 5. RESTORE FILE (Internal Backend Override Only)
 // ─────────────────────────────────────────
+export const parseApiError = async (err, fallback = 'Request failed') => {
+  const resp = err?.response;
+  if (!resp) return err?.message || fallback;
+  const data = resp.data;
+  if (data instanceof Blob) {
+    try {
+      const text = await data.text();
+      try {
+        const json = JSON.parse(text);
+        const msg = json?.error || json?.message || text;
+        const code = json?.code ? ` [${json.code}]` : '';
+        const hint = json?.hint ? ` (${json.hint})` : '';
+        return `HTTP ${resp.status}: ${msg}${code}${hint}`;
+      } catch {
+        return `HTTP ${resp.status}: ${text || fallback}`;
+      }
+    } catch {
+      return `HTTP ${resp.status}: ${fallback}`;
+    }
+  }
+  if (typeof data === 'string') return `HTTP ${resp.status}: ${data}`;
+  if (data && typeof data === 'object') {
+    const msg = data.error || data.message || fallback;
+    const code = data.code ? ` [${data.code}]` : '';
+    const hint = data.hint ? ` (${data.hint})` : '';
+    return `HTTP ${resp.status}: ${msg}${code}${hint}`;
+  }
+  return `HTTP ${resp.status}: ${fallback}`;
+};
+
 export const restoreFile = async (fileId, filename) => {
   try {
-    const res = await apiClient.post(`/restore/${fileId}`, {}, { responseType: 'blob' });
-    downloadBlob(res.data, `RESTORED_${filename}`);
-    return { success: true };
+    const res = await apiClient.post(`/restore/${encodeURIComponent(fileId)}`, {}, { responseType: 'blob' });
+    // Prefer server-provided filename/checksum when available.
+    const cd = res.headers?.['content-disposition'] || res.headers?.get?.('content-disposition') || '';
+    let serverName = '';
+    const m = /filename="?([^";]+)"?/i.exec(cd);
+    if (m && m[1]) serverName = m[1];
+    const name = serverName || (filename ? `RESTORED_${filename}` : 'RESTORED_document');
+    downloadBlob(res.data, name);
+    return { success: true, filename: name, checksum: res.headers?.['x-checksum-sha256'] || '' };
   } catch (err) {
     console.error('Restore error:', err);
-    throw new Error('Restoration failed. Please check your connection.');
+    throw new Error(await parseApiError(err, 'Restoration failed'));
   }
 };
 
 // ─────────────────────────────────────────
 // 6. GET STATS
 // ─────────────────────────────────────────
+
+export const reattachOriginalFile = async (fileId, file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await apiClient.post(`/restore/${encodeURIComponent(fileId)}/reattach-original`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  } catch (err) {
+    console.error('Reattach error:', err);
+    throw new Error(await parseApiError(err, 'Reattachment failed'));
+  }
+};
+
 export const getStats = async (walletAddress) => {
   const wallet = (walletAddress || "").toLowerCase();
   const query = wallet ? `?wallet=${wallet}` : "";
@@ -161,13 +212,25 @@ export const getStats = async (walletAddress) => {
 // 7. EXTRAS
 // ─────────────────────────────────────────
 export const downloadOriginalFile = async (fileId, filename) => {
-  const res = await apiClient.get(`/files/${fileId}/download`, { responseType: 'blob' });
-  downloadBlob(res.data, filename);
+  try {
+    const res = await apiClient.get(`/files/${encodeURIComponent(fileId)}/download`, { responseType: 'blob' });
+    const cd = res.headers?.['content-disposition'] || '';
+    const m = /filename="?([^";]+)"?/i.exec(cd);
+    downloadBlob(res.data, (m && m[1]) || filename || 'original_file');
+  } catch (err) {
+    throw new Error(await parseApiError(err, 'Download failed'));
+  }
 };
 
 export const downloadModifiedFile = async (fileId, filename) => {
-  const res = await apiClient.get(`/files/${fileId}/download-modified`, { responseType: 'blob' });
-  downloadBlob(res.data, filename);
+  try {
+    const res = await apiClient.get(`/files/${encodeURIComponent(fileId)}/download-modified`, { responseType: 'blob' });
+    const cd = res.headers?.['content-disposition'] || '';
+    const m = /filename="?([^";]+)"?/i.exec(cd);
+    downloadBlob(res.data, (m && m[1]) || filename || 'modified_file');
+  } catch (err) {
+    throw new Error(await parseApiError(err, 'Download failed'));
+  }
 };
 
 export const downloadCertificate = async (fileId) => {

@@ -189,15 +189,19 @@ func splitLines(text string) []string {
 // Production (Render) has no local disk → must fetch from IPFS.
 // ═════════════════════════════════════════════════════════════════════════════════
 func readOriginalBytes(record models.FileRecord) ([]byte, error) {
+	var ipfsErr error
+	hasCID := record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only")
+
 	// 1. Try IPFS first (works in both local and production)
-	if record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only") {
+	if hasCID {
 		fmt.Printf("[readOriginal] Fetching from IPFS CID: %s\n", record.IpfsCID)
 		data, err := utils.FetchFromIPFS(record.IpfsCID)
 		if err == nil && len(data) > 0 {
-			fmt.Printf("[readOriginal] ✅ Got %d bytes from IPFS\n", len(data))
+			fmt.Printf("[readOriginal] Got %d bytes from IPFS\n", len(data))
 			return data, nil
 		}
-		fmt.Printf("[readOriginal] ⚠️ IPFS fetch failed: %v\n", err)
+		ipfsErr = err
+		fmt.Printf("[readOriginal] IPFS fetch failed: %v\n", err)
 	}
 
 	// 2. Local vault via encrypted_url (dev mode): "local-vault://<filename>"
@@ -251,7 +255,13 @@ func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("original file not available (no IPFS CID or local backup)")
+	if ipfsErr != nil {
+		return nil, fmt.Errorf("original file unavailable: IPFS CID %s could not be retrieved: %w", record.IpfsCID, ipfsErr)
+	}
+	if !hasCID {
+		return nil, fmt.Errorf("original file not available (no IPFS CID and no local backup)")
+	}
+	return nil, fmt.Errorf("original file not available (no IPFS/local backup)")
 }
 
 // readTamperedBytes reads the tampered file
@@ -505,6 +515,202 @@ func ForensicCompare(c *gin.Context) {
 // ForensicRestore — POST /api/restore/:fileId
 // Now fetches original from IPFS (production-ready)
 // ═════════════════════════════════════════════════════════════════════════════════
+// ReattachOriginal allows the owner to reattach the exact original file bytes
+// when storage is genuinely unavailable. The uploaded bytes MUST match the
+// registered original SHA-256 hash. Never reconstruct from extracted text.
+func classifyOriginalAvailabilityError(err error) (confirmedUnavailable bool, transient bool) {
+	if err == nil {
+		return false, false
+	}
+	msg := strings.ToLower(err.Error())
+	// Transient / ambiguous FIRST: timeouts, auth, gateway/rate-limit, network failures.
+	if strings.Contains(msg, "timeout") ||
+		strings.Contains(msg, "deadline exceeded") ||
+		strings.Contains(msg, "context canceled") ||
+		strings.Contains(msg, "status 401") ||
+		strings.Contains(msg, "status 403") ||
+		strings.Contains(msg, "status 429") ||
+		strings.Contains(msg, "status 5") ||
+		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "no such host") ||
+		strings.Contains(msg, "network is unreachable") ||
+		strings.Contains(msg, "i/o timeout") ||
+		strings.Contains(msg, "tls handshake") ||
+		strings.Contains(msg, "temporar") ||
+		strings.Contains(msg, "too many requests") ||
+		strings.Contains(msg, "service unavailable") ||
+		strings.Contains(msg, "bad gateway") {
+		return false, true
+	}
+	// Confirmed unavailable / corrupted: no source, missing object, decrypt/integrity failure.
+	if strings.Contains(msg, "no ipfs cid") ||
+		strings.Contains(msg, "not found in ipfs or any local backup") ||
+		strings.Contains(msg, "no ipfs/local backup") ||
+		strings.Contains(msg, "status 404") ||
+		(strings.Contains(msg, "404") && strings.Contains(msg, "not found")) ||
+		strings.Contains(msg, "decryption failed") ||
+		strings.Contains(msg, "authentication tag mismatch") ||
+		strings.Contains(msg, "cipher:") ||
+		strings.Contains(msg, "integrity verification failed") ||
+		strings.Contains(msg, "hash does not match") {
+		return true, false
+	}
+	// Unknown errors are treated as transient/unsafe to avoid overwriting a potentially valid original.
+	return false, true
+}
+
+func ReattachOriginal(c *gin.Context) {
+	fileId := c.Param("fileId")
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "File is required", "code": "FILE_REQUIRED"})
+		return
+	}
+	defer file.Close()
+
+	fileBytes, err := io.ReadAll(file)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read uploaded file", "code": "READ_FAILED"})
+		return
+	}
+	if len(fileBytes) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded file is empty", "code": "EMPTY_FILE"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	tx, err := database.BeginTx(ctx)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start transaction", "code": "DB_ERROR"})
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	var rec models.FileRecord
+	err = tx.QueryRow(ctx,
+		`SELECT id, file_id, COALESCE(original_hash,''), filename, wallet_address, COALESCE(tx_hash,''), block_number, status,
+		        COALESCE(ipfs_cid,''), COALESCE(backup_path,''), COALESCE(vault_path,''), COALESCE(encrypted_url,'')
+		 FROM documents WHERE file_id = $1 FOR UPDATE`,
+		fileId).Scan(&rec.ID, &rec.FileID, &rec.OriginalHash, &rec.Filename, &rec.WalletAddress, &rec.TxHash, &rec.BlockNumber, &rec.Status, &rec.IpfsCID, &rec.BackupPath, &rec.VaultPath, &rec.EncryptedURL)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found", "code": "FILE_NOT_FOUND"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed", "code": "DB_ERROR"})
+		}
+		return
+	}
+
+	uploadedHash := strings.ToLower(sha256Hex(fileBytes))
+	trustedHash := strings.ToLower(strings.TrimPrefix(rec.OriginalHash, "0x"))
+	if uploadedHash != trustedHash {
+		_ = tx.Rollback(ctx)
+		LogAudit(rec.WalletAddress, rec.FileID, rec.Filename, "FILE_REATTACH_REJECTED", rec.TxHash, rec.BlockNumber, fmt.Sprintf("Hash mismatch uploaded=%s expected=%s", uploadedHash[:16], trustedHash))
+		c.JSON(http.StatusConflict, gin.H{"error": "Uploaded file hash does not match registered original hash", "code": "HASH_MISMATCH", "expectedSha256": trustedHash, "uploadedSha256": uploadedHash})
+		return
+	}
+
+	// Safety check: do not replace a valid, retrievable, hash-matching original.
+	existingBytes, existingErr := readOriginalBytes(rec)
+	if existingErr == nil {
+		existingHash := strings.ToLower(sha256Hex(existingBytes))
+		if existingHash == trustedHash {
+			_ = tx.Rollback(ctx)
+			c.JSON(http.StatusConflict, gin.H{"error": "Original is already available and verified; reattachment is not necessary", "code": "ORIGINAL_ALREADY_AVAILABLE", "fileId": rec.FileID})
+			return
+		}
+		// Existing bytes decrypt/read but hash mismatches trusted hash: treat as corrupted/unavailable for reattach purposes.
+	} else {
+		confirmedUnavailable, transient := classifyOriginalAvailabilityError(existingErr)
+		if transient || !confirmedUnavailable {
+			_ = tx.Rollback(ctx)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Original availability could not be confirmed due to a temporary/storage access error; reattachment was not applied", "code": "ORIGINAL_AVAILABILITY_CHECK_FAILED", "detail": existingErr.Error()})
+			return
+		}
+		// confirmed unavailable/corrupted/decrypt-failed -> allow reattach
+	}
+
+	encrypted, err := utils.EncryptAES(fileBytes)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to encrypt file", "code": "ENCRYPT_FAILED"})
+		return
+	}
+
+	update := map[string]interface{}{}
+	if utils.IsLocal() {
+		os.MkdirAll("./uploads", 0755)
+		os.MkdirAll("./backup", 0755)
+		os.MkdirAll("./vault", 0755)
+		safeName := header.Filename
+		if safeName == "" { safeName = rec.Filename }
+		safeName = strings.ReplaceAll(safeName, " ", "_")
+		unique := fmt.Sprintf("%d_%s", time.Now().Unix(), safeName)
+		vaultPath := filepath.Join("vault", unique)
+		backupPath := filepath.Join("backup", rec.FileID+"_original"+filepath.Ext(rec.Filename))
+		if err := os.WriteFile(vaultPath, encrypted, 0644); err != nil {
+			_ = tx.Rollback(ctx)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to store vault file", "code": "STORAGE_FAILED"})
+			return
+		}
+		if err := os.WriteFile(backupPath, encrypted, 0644); err != nil {
+			_ = tx.Rollback(ctx)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to store backup file", "code": "STORAGE_FAILED"})
+			return
+		}
+		update["vault_path"] = vaultPath
+		update["backup_path"] = backupPath
+		update["encrypted_url"] = "local-vault://" + unique
+	} else {
+		_, cid, uploadErr := utils.UploadToPinata(encrypted, rec.Filename)
+		if uploadErr != nil || cid == "" {
+			_ = tx.Rollback(ctx)
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to store original on IPFS: " + fmt.Sprint(uploadErr), "code": "IPFS_UPLOAD_FAILED"})
+			return
+		}
+		update["ipfs_cid"] = cid
+		gateway := os.Getenv("PINATA_GATEWAY")
+		if gateway == "" { gateway = "https://gateway.pinata.cloud" }
+		update["encrypted_url"] = gateway + "/ipfs/" + cid
+	}
+
+	setClauses := []string{}
+	args := []interface{}{}
+	i := 1
+	for k, v := range update {
+		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", k, i))
+		args = append(args, v)
+		i++
+	}
+	setClauses = append(setClauses, fmt.Sprintf("updated_at = $%d", i))
+	args = append(args, time.Now())
+	i++
+	args = append(args, rec.FileID)
+	args = append(args, trustedHash)
+	query := fmt.Sprintf("UPDATE documents SET %s WHERE file_id = $%d AND LOWER(COALESCE(original_hash,'')) = LOWER($%d)", strings.Join(setClauses, ", "), i, i+1)
+	tag, err := tx.Exec(ctx, query, args...)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update file record", "code": "DB_UPDATE_FAILED"})
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		_ = tx.Rollback(ctx)
+		c.JSON(http.StatusConflict, gin.H{"error": "Original record changed during reattachment; please retry", "code": "REATTACH_CONFLICT"})
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit reattachment", "code": "DB_COMMIT_FAILED"})
+		return
+	}
+
+	LogAudit(rec.WalletAddress, rec.FileID, rec.Filename, "FILE_ORIGINAL_REATTACHED", rec.TxHash, rec.BlockNumber, fmt.Sprintf("Owner reattached exact original (sha256=%s)", uploadedHash[:16]))
+	c.JSON(http.StatusOK, gin.H{"success": true, "fileId": rec.FileID, "sha256": uploadedHash, "updated": update})
+}
+
 func ForensicRestore(c *gin.Context) {
 	fileId := c.Param("fileId")
 
@@ -515,25 +721,49 @@ func ForensicRestore(c *gin.Context) {
 	err := database.QueryRow(ctx,
 		`SELECT id, file_id, COALESCE(original_hash, ''), filename, wallet_address,
 			COALESCE(tx_hash, ''), block_number, status,
-			COALESCE(ipfs_cid, ''), COALESCE(backup_path, ''), COALESCE(vault_path, '')
+			COALESCE(ipfs_cid, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			COALESCE(encrypted_url, ''), COALESCE(mime_type, '')
 		 FROM documents WHERE file_id = $1`,
 		fileId).Scan(&record.ID, &record.FileID, &record.OriginalHash, &record.Filename,
 		&record.WalletAddress, &record.TxHash, &record.BlockNumber, &record.Status,
-		&record.IpfsCID, &record.BackupPath, &record.VaultPath)
+		&record.IpfsCID, &record.BackupPath, &record.VaultPath,
+		&record.EncryptedURL, &record.MimeType)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found", "code": "FILE_NOT_FOUND"})
 		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed", "code": "DB_ERROR"})
 		}
 		return
 	}
 
 	origBytes, err := readOriginalBytes(record)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Original file not available: " + err.Error(),
-			"hint":  "Ensure the file was uploaded to IPFS during initial upload.",
+		code := "ORIGINAL_BYTES_UNAVAILABLE"
+		status := http.StatusNotFound
+		errMsg := err.Error()
+		lower := strings.ToLower(errMsg)
+		switch {
+		case strings.Contains(lower, "decrypt"):
+			code = "ORIGINAL_DECRYPT_FAILED"
+			status = http.StatusUnprocessableEntity
+		case strings.Contains(lower, "integrity") || strings.Contains(lower, "checksum"):
+			code = "ORIGINAL_INTEGRITY_FAILED"
+			status = http.StatusConflict
+		case strings.Contains(lower, "no ipfs cid") || strings.Contains(lower, "not found in ipfs or any local backup"):
+			code = "ORIGINAL_BYTES_UNAVAILABLE"
+			status = http.StatusNotFound
+		case strings.Contains(lower, "gateway") || strings.Contains(lower, "fetch") || strings.Contains(lower, "status 4") || strings.Contains(lower, "status 5"):
+			code = "ORIGINAL_FETCH_FAILED"
+			status = http.StatusBadGateway
+		}
+		hint := "Original bytes could not be retrieved. If the source is genuinely unavailable, owner may reattach the exact original file (SHA-256 must match)."
+		c.JSON(status, gin.H{
+			"error":  "Original file not available: " + errMsg,
+			"code":   code,
+			"hint":   hint,
+			"fileId": record.FileID,
+			"hasIpfsCid": record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only"),
 		})
 		return
 	}

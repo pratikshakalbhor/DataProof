@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   CheckCircle2 as CheckCircle, AlertTriangle, Clock, Lock, 
   Search, RefreshCw, Microscope, ChevronDown, 
-  ExternalLink, Link
+  ExternalLink, Link, Upload
 } from 'lucide-react';
 import ForensicModal from '../components/ForensicModal';
 import { apiClient } from '../utils/api';
@@ -34,6 +34,9 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
   const [search,     setSearch]     = useState('');
   const [selected,   setSelected]   = useState(null);
   const [forensicFile, setForensicFile] = useState(null);
+  const [unavailableById, setUnavailableById] = useState({});
+  const [reattachingId, setReattachingId] = useState('');
+  const [reattachTargetId, setReattachTargetId] = useState('');
 const [uploadFileId, setUploadFileId] = useState(null);
   const [uploading,  setUploading]  = useState(false);
 
@@ -98,11 +101,34 @@ const [uploadFileId, setUploadFileId] = useState(null);
       const { restoreFile } = await import('../utils/api');
       await restoreFile(file.fileId, file.fileName || file.filename);
       onNotify?.('File integrity restored! Original downloaded.', 'success');
+      setUnavailableById(prev => { const n={...prev}; delete n[file.fileId]; return n; });
       fetchFiles();
     } catch (e) {
-      onNotify?.('❌ Restore failed: ' + e.message, 'error');
+      const msg = e?.message || 'Restore failed';
+      onNotify?.('Restore failed: ' + msg, 'error');
+      if (/ORIGINAL_BYTES_UNAVAILABLE|ORIGINAL_DECRYPT_FAILED|ORIGINAL_INTEGRITY_FAILED|Original file not available|original binary unavailable/i.test(msg)) {
+        setUnavailableById(prev => ({ ...prev, [file.fileId]: true }));
+      }
     } finally {
       setRecovering('');
+    }
+  };
+
+  const handleReattachOriginal = async (file, selectedFile) => {
+    if (!selectedFile) return;
+    setReattachingId(file.fileId);
+    try {
+      const { reattachOriginalFile } = await import('../utils/api');
+      await reattachOriginalFile(file.fileId, selectedFile);
+      onNotify?.('Original reattached successfully. You can now download the exact original.', 'success');
+      setUnavailableById(prev => { const n={...prev}; delete n[file.fileId]; return n; });
+      fetchFiles();
+    } catch (e) {
+      onNotify?.('Reattach failed: ' + (e?.message || 'Unknown error'), 'error');
+    } finally {
+      setReattachingId('');
+      const input = document.getElementById('reattach-original-input');
+      if (input) input.value = '';
     }
   };
 
@@ -349,6 +375,25 @@ const [uploadFileId, setUploadFileId] = useState(null);
                               : 'Restore'}
                           </button>
                         )}
+                        {unavailableById[file.fileId] && (
+                          <button
+                            style={{
+                              ...S.btnRestore,
+                              background: 'rgba(239,68,68,0.12)',
+                              border: '1px solid rgba(239,68,68,0.4)',
+                              color: '#f87171',
+                            }}
+                            disabled={reattachingId === file.fileId}
+                            onClick={e => {
+                              e.stopPropagation();
+                              setReattachTargetId(file.fileId);
+                              const input = document.getElementById('reattach-original-input');
+                              if (input) input.click();
+                            }}>
+                            <Upload size={14} style={{ marginRight: 4 }} />
+                            {reattachingId === file.fileId ? 'Reattaching...' : 'Reattach Original'}
+                          </button>
+                        )}
                         {!file.tamperedAvailable && !file.tampered_path && (
                           <button
                             style={{
@@ -377,6 +422,18 @@ const [uploadFileId, setUploadFileId] = useState(null);
                             if (f) {
                               const targetFile = files.find(fl => fl.fileId === uploadFileId);
                               if (targetFile) handleUploadModified(targetFile, f);
+                            }
+                          }}
+                        />
+                        <input
+                          id="reattach-original-input"
+                          type="file"
+                          style={{ display: 'none' }}
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              const targetFile = files.find(fl => fl.fileId === reattachTargetId);
+                              if (targetFile) handleReattachOriginal(targetFile, f);
                             }
                           }}
                         />

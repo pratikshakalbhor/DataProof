@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 
 	"cryptovault/database"
 )
@@ -41,7 +42,11 @@ func ResourceOwner(resourceType string) gin.HandlerFunc {
 			`SELECT file_id, wallet_address, visibility FROM documents WHERE file_id = $1`,
 			fileID).Scan(&record.FileID, &record.WalletAddress, &record.Visibility)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Resource not found"})
+			if err == pgx.ErrNoRows {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Resource not found", "code": "FILE_NOT_FOUND"})
+			} else {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify resource ownership", "code": "DB_ERROR"})
+			}
 			c.Abort()
 			return
 		}
