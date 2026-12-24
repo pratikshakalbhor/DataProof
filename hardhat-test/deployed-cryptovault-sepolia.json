@@ -1,0 +1,11 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "cryptoVault": "0xB2882DB1A3eDe3342D277A6E3399afDE83150075",
+  "deployer": "0xd05De6dd20B362571BbaF63ad50bee542125Ac09",
+  "deployTxHash": "0xc88f8c0e415967acde41fbf43ad76cb531173748c77e72f2e1fef36c1c0dd3c9",
+  "blockNumber": 12404265,
+  "deployedAt": "2026-12-24T17:10:18.990Z",
+  "previousCryptoVault": "0xE2dDa30C3E7ade74Db74DA360861B930A9A2F89e",
+  "note": "CryptoVault only. FileRegistry/MerkleBatchRegistry NOT redeployed. Previous contract retained for legacy record verification."
+}
