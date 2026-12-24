@@ -1,4 +1,4 @@
-# Node
+﻿# Node
 node_modules/
 build/
 dist/
@@ -73,3 +73,10 @@ hardhat-test/CLAUDE.md
 # Generated ABI/bin
 frontend/contracts/abi/*.abi
 frontend/contracts/abi/*.bin
+
+# Duplicates/temp
+auth/
+frontend/contracts/*.sol
+go-backend/cmd/querydb/
+hardhat-test/*.cjs
+hardhat-test/README.md
