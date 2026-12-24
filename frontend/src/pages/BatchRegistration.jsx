@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { UploadCloud, ShieldCheck, ShieldAlert, Check, X, Loader2, FileText } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { UploadCloud, ShieldCheck, Loader2, FileText } from 'lucide-react';
 import { sha256File, buildMerkleTree, computeLeaf } from '../utils/merkle';
 import { registerBatchOnChain } from '../utils/blockchain';
 import { apiClient } from '../utils/api';
@@ -17,7 +17,7 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
   const [progress, setProgress] = useState(0);
   const [root, setRoot] = useState(null);
   const [proofs, setProofs] = useState(null);
-  const [batchId, setBatchId] = useState(randomBatchId());
+  const [batchId] = useState(randomBatchId());
   const [registering, setRegistering] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');

@@ -34,8 +34,7 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
   const [search,     setSearch]     = useState('');
   const [selected,   setSelected]   = useState(null);
   const [forensicFile, setForensicFile] = useState(null);
-  const [uploadFileId, setUploadFileId] = useState(null);
-  const [uploadFile, setUploadFile] = useState(null);
+const [uploadFileId, setUploadFileId] = useState(null);
   const [uploading,  setUploading]  = useState(false);
 
   /* ── Fetch files ── */
@@ -118,7 +117,6 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
       await apiClient.post(`/file/forensic-compare/${encodeURIComponent(file.fileId)}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      setUploadFile(null);
       setUploadFileId(null);
       onNotify?.('Modified file uploaded — forensic comparison generated.', 'success');
       fetchFiles();

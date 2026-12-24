@@ -1,8 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, ShieldCheck, ShieldAlert, UploadCloud, Loader2, Lock } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, UploadCloud, Loader2, Lock } from 'lucide-react';
 import { sha256File } from '../utils/merkle';
-import { verifyByHash } from '../utils/api';
 
 // Extend api.js? verifyByHash not yet exported. Add inline via apiClient.
 import { apiClient } from '../utils/api';
