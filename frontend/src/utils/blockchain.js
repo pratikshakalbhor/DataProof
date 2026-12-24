@@ -129,21 +129,81 @@ const formatEthersError = (err) => {
   return reason;
 };
 
+const assertContractHasSelectors = async (contract, requiredSelectors, label) => {
+  // Detect outdated/wrong contract deployments before sending a tx/staticCall.
+  // Missing selectors on an old contract fall through to fallback and revert as require(false),
+  // which is misleading. This check gives an actionable error.
+  try {
+    const runner = contract.runner;
+    const provider = runner?.provider || runner;
+    const address = contract.target;
+    if (!provider?.getCode || !address) return;
+    const code = (await provider.getCode(address))?.toLowerCase() || '';
+    if (!code || code === '0x') {
+      throw new Error(`No contract bytecode found at ${address}. Check REACT_APP_CRYPTO_VAULT_ADDRESS / network.`);
+    }
+    const missing = requiredSelectors.filter((sel) => !code.includes(sel.replace('0x', '').toLowerCase()));
+    if (missing.length > 0) {
+      throw new Error(
+        `Deployed contract at ${address} does not match the expected CryptoVault interface (${label}). ` +
+        `Missing selector(s): ${missing.join(', ')}. ` +
+        `This usually means the contract address points to an outdated or wrong deployment. ` +
+        `Redeploy the current CryptoVault contract and update REACT_APP_CRYPTO_VAULT_ADDRESS.`
+      );
+    }
+  } catch (e) {
+    if (String(e?.message || '').includes('Deployed contract at') || String(e?.message || '').includes('No contract bytecode')) {
+      throw e;
+    }
+    // If code inspection is unavailable (e.g. provider limitation), continue to normal preflight.
+    console.warn('[blockchain] selector preflight skipped:', e?.message || e);
+  }
+};
+
 const preflightSealOnChain = async (contract, signerAddress, fileData) => {
   const {
     fileId, filename, fileHash, ipfsCID, encryptedHash, mongoDbRef, cloudinaryUrl, fileSize, isIssuerCert, issuer,
   } = fileData;
 
+  // Fail fast with a clear message when the deployed contract is outdated/wrong.
+  const requiredSelectors = isIssuerCert && issuer
+    ? ['0xae340152', '0x31ba1966'] // sealIssuerCertificate(...), isAuthorizedIssuer(address)
+    : ['0x3f2825c6', '0xebb3faeb']; // sealFile(...), isAuthorizedUploader(address)
+  await assertContractHasSelectors(
+    contract,
+    requiredSelectors,
+    isIssuerCert && issuer ? 'issuer seal' : 'file seal'
+  );
+
   // Read-only preflight checks (best-effort, clear errors).
   try {
-    const [isUploader, owner] = await Promise.all([
-      contract.isAuthorizedUploader(signerAddress),
-      contract.getOwner(),
-    ]);
+    let isUploader = false;
+    let owner = null;
+    try {
+      [isUploader, owner] = await Promise.all([
+        contract.isAuthorizedUploader(signerAddress),
+        contract.getOwner(),
+      ]);
+    } catch (inner) {
+      // Backward-compatible fallback for older deployments that exposed the mapping getter but not the helper.
+      const [mappedUploader, mappedOwner] = await Promise.all([
+        contract.authorizedUploaders(signerAddress),
+        contract.getOwner(),
+      ]);
+      isUploader = mappedUploader;
+      owner = mappedOwner;
+      console.warn('[blockchain] isAuthorizedUploader() unavailable; used authorizedUploaders() fallback:', inner?.message || inner);
+    }
     const isOwner = String(owner).toLowerCase() === String(signerAddress).toLowerCase();
 
     if (isIssuerCert) {
-      const isIssuer = await contract.isAuthorizedIssuer(signerAddress);
+      let isIssuer = false;
+      try {
+        isIssuer = await contract.isAuthorizedIssuer(signerAddress);
+      } catch (inner) {
+        isIssuer = await contract.authorizedIssuers(signerAddress);
+        console.warn('[blockchain] isAuthorizedIssuer() unavailable; used authorizedIssuers() fallback:', inner?.message || inner);
+      }
       if (!isIssuer && !isOwner) {
         throw new Error('Blockchain preflight failed: connected wallet is not an authorized issuer for this contract.');
       }
@@ -155,6 +215,7 @@ const preflightSealOnChain = async (contract, signerAddress, fileData) => {
   } catch (e) {
     // If the contract doesn't expose these methods (older ABI/deploy), continue to staticCall.
     if (String(e?.message || '').includes('Blockchain preflight failed:')) throw e;
+    if (String(e?.message || '').includes('Deployed contract at') || String(e?.message || '').includes('No contract bytecode')) throw e;
     console.warn('[blockchain] preflight auth check skipped:', e?.message || e);
   }
 
