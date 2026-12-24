@@ -7,11 +7,9 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { pageVariants, cardVariants } from '../utils/animations';
-import { verifyFileOnChain } from '../utils/blockchain';
 import ForensicModal from '../components/ForensicModal';
+import { getAllFiles, verifyFile } from '../utils/api';
 import '../styles/Verify.css';
-
-const API = (process.env.REACT_APP_API_URL || 'http://localhost:5000').replace(/\/api$/, '') + '/api';
 
 const AUDIT_STEPS = [
   'Reading file bytes...',
@@ -48,8 +46,7 @@ export default function Verify({ walletAddress, onNotify }) {
 
   useEffect(() => {
     if (!walletAddress) return;
-    fetch(`${API}/files?wallet=${walletAddress}`)
-      .then(r => r.json())
+    getAllFiles(walletAddress)
       .then(d => setVaultFiles(d.files || []))
       .catch(console.error);
   }, [walletAddress]);
@@ -68,14 +65,13 @@ export default function Verify({ walletAddress, onNotify }) {
       formData.append('file', suspiciousFile);
       formData.append('fileId', vaultFile.fileId);
 
-      const res  = await fetch(`${API}/verify`, { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Verification failed');
+      const data = await verifyFile(suspiciousFile, vaultFile.fileId, walletAddress);
 
-      if (data.originalHash) {
-        const chain = await verifyFileOnChain(data.originalHash);
-        data.chainVerified = chain.valid;
-        data.chainOwner    = chain.owner;
+      // Backend now handles on-chain verification authoritatively.
+      // Use chainState from backend response (never trust frontend-only check).
+      if (data.chainState) {
+        data.chainVerified = data.chainState === 'VERIFIED';
+        data.chainOwner    = data.chainOwner || '';
       }
 
       setResult(data);

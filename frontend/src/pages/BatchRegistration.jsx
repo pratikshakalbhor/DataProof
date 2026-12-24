@@ -1,0 +1,168 @@
+import React, { useState, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { UploadCloud, ShieldCheck, ShieldAlert, Check, X, Loader2, FileText } from 'lucide-react';
+import { sha256File, buildMerkleTree, computeLeaf } from '../utils/merkle';
+import { registerBatchOnChain } from '../utils/blockchain';
+import { apiClient } from '../utils/api';
+
+const randomBatchId = () => {
+  const arr = new Uint8Array(32);
+  crypto.getRandomValues(arr);
+  return '0x' + Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+};
+
+export default function BatchRegistration({ walletAddress, onNotify }) {
+  const [files, setFiles] = useState([]);
+  const [hashing, setHashing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [root, setRoot] = useState(null);
+  const [proofs, setProofs] = useState(null);
+  const [batchId, setBatchId] = useState(randomBatchId());
+  const [registering, setRegistering] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const fileRef = useRef();
+
+  const handleFiles = async (fileList) => {
+    const arr = Array.from(fileList);
+    setFiles(arr);
+    setHashing(true);
+    setError('');
+    setRoot(null);
+    setProofs(null);
+    setResult(null);
+    try {
+      const items = [];
+      for (let i = 0; i < arr.length; i++) {
+        const f = arr[i];
+        const hash = await sha256File(f);
+        items.push({ file: f, hash, certId: `CERT-${i + 1}`, issuer: walletAddress });
+        setProgress(Math.round(((i + 1) / arr.length) * 100));
+      }
+      const leaves = items.map(it =>
+        computeLeaf(it.hash, it.certId, it.issuer, batchId, 31337, process.env.REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS)
+      );
+      const { root: r, proofs: p } = buildMerkleTree(leaves);
+      setRoot(r);
+      setProofs({ items, proofs: p });
+      setFiles(items);
+    } catch (e) {
+      setError(e.message || 'Hashing failed');
+    } finally {
+      setHashing(false);
+    }
+  };
+
+  const register = async () => {
+    if (!proofs) return;
+    setRegistering(true);
+    setError('');
+    try {
+      const { items, proofs: p } = proofs;
+      const docHashes = items.map(it => '0x' + it.hash);
+      const certIds = items.map(it => it.certId);
+      const issuers = items.map(it => it.issuer);
+      const tx = await registerBatchOnChain(batchId, root, docHashes, certIds, issuers);
+
+      // Confirm with backend
+      await apiClient.post('/batches/confirm-tx', { batchId, txHash: tx.txHash });
+      // Prepare record in DB (already done by prepare? do it now)
+      await apiClient.post('/batches/prepare', {
+        batchId,
+        rootHash: root,
+        documents: items.map((it, i) => ({
+          docHash: '0x' + it.hash,
+          certId: it.certId,
+          issuer: it.issuer,
+          merkleProof: p[i],
+        })),
+      }).catch(() => {});
+      setResult({ ...tx, batchId });
+      onNotify?.('Batch registered on-chain', 'success');
+    } catch (e) {
+      setError(e.message || 'Registration failed');
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  return (
+    <div className="page">
+      <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Batch Registration</h1>
+      <p style={{ color: '#94a3b8', marginBottom: 24, fontSize: 13 }}>
+        Register multiple documents in a single Merkle batch on-chain. Hashes are computed locally.
+      </p>
+
+      {error && (
+        <div style={{ padding: 12, background: 'rgba(239,68,68,.08)', color: '#f87171', border: '1px solid rgba(239,68,68,.3)', borderRadius: 10, marginBottom: 16, fontSize: 13 }}>
+          {error}
+        </div>
+      )}
+
+      <div
+        className="card glass-card"
+        style={{ padding: 24, marginBottom: 20, border: '1px dashed rgba(255,255,255,.15)', cursor: 'pointer' }}
+        onDragOver={e => { e.preventDefault(); }}
+        onDrop={e => { e.preventDefault(); handleFiles(e.dataTransfer.files); }}
+        onClick={() => fileRef.current?.click()}
+      >
+        <input ref={fileRef} type="file" multiple style={{ display: 'none' }} onChange={e => e.target.files && handleFiles(e.target.files)} />
+        <div style={{ textAlign: 'center' }}>
+          <UploadCloud size={32} color="#38bdf8" style={{ marginBottom: 10 }} />
+          <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Drop multiple documents</h3>
+          <p style={{ fontSize: 12, color: '#64748b' }}>SHA-256 computed locally in your browser</p>
+        </div>
+      </div>
+
+      {hashing && (
+        <div style={{ marginBottom: 20 }}>
+          <Loader2 size={16} style={{ animation: 'spin 1s linear infinite', verticalAlign: 'middle', marginRight: 8 }} />
+          <span style={{ fontSize: 12, color: '#94a3b8' }}>Hashing... {progress}%</span>
+        </div>
+      )}
+
+      {files.length > 0 && !hashing && (
+        <div className="card glass-card" style={{ padding: 20, marginBottom: 20 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12 }}>
+            Batch Preview — {files.length} documents
+          </div>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#38bdf8', wordBreak: 'break-all', marginBottom: 12 }}>
+            Root: {root}
+          </div>
+          <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#64748b', marginBottom: 12 }}>
+            Batch ID: {batchId}
+          </div>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12 }}>
+            {files.map((f, i) => (
+              <li key={i} style={{ padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FileText size={12} color="#94a3b8" />
+                <span style={{ color: '#cbd5e1' }}>{f.file?.name || f.hash}</span>
+                <span style={{ marginLeft: 'auto', color: '#64748b', fontFamily: 'monospace', fontSize: 10 }}>{'0x' + f.hash.slice(0, 12)}...</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {root && (
+        <motion.button
+          whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+          onClick={register}
+          disabled={registering}
+          style={{ padding: '12px 24px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#0088cc)', color: '#000', fontWeight: 800, fontSize: 13, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+        >
+          {registering ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <ShieldCheck size={16} />}
+          {registering ? 'Registering on-chain...' : 'Register Batch on Blockchain'}
+        </motion.button>
+      )}
+
+      {result && (
+        <div style={{ marginTop: 20, padding: 16, background: 'rgba(20,184,166,.08)', border: '1px solid rgba(20,184,166,.3)', borderRadius: 10 }}>
+          <div style={{ color: '#14b8a6', fontWeight: 800, marginBottom: 8 }}>✅ Batch Registered</div>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>Batch ID: {result.batchId}</div>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>TX: {result.txHash}</div>
+        </div>
+      )}
+    </div>
+  );
+}

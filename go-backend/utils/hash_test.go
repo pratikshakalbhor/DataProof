@@ -12,7 +12,7 @@ func TestGenerateSHA256FromBytes(t *testing.T) {
 }
 
 func TestHashConsistency(t *testing.T) {
-	data  := []byte("Same data")
+	data := []byte("Same data")
 	hash1 := GenerateSHA256FromBytes(data)
 	hash2 := GenerateSHA256FromBytes(data)
 	if hash1 != hash2 {

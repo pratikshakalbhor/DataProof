@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { pageVariants, cardVariants, fadeIn } from '../utils/animations';
 import { sealFileOnBlockchain, getTxUrl } from '../utils/blockchain';
+import { uploadFile } from '../utils/api';
 import '../styles/Upload.css';
 
 /**
@@ -104,17 +105,8 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
 
       // Step 3 — IPFS upload via backend
       step(2);
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('walletAddress', walletAddress);
-
-      const uploadRes = await fetch(`${API}/upload`, {
-        method: 'POST',
-        headers: { 'X-Wallet-Address': walletAddress },
-        body: formData,
-      });
-      const uploadData = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(uploadData.error || 'Upload failed');
+      const uploadData = await uploadFile(file, walletAddress);
+      if (!uploadData || !uploadData.fileId) throw new Error(uploadData.error || 'Upload failed');
 
       const { fileId, fileHash, filename, fileSize } = uploadData;
       console.log('✅ Backend response:', uploadData);
@@ -164,9 +156,13 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
       step(4);
       if (txHash && txHash !== 'pending') {
         try {
+          const token = localStorage.getItem('dp_token');
           const patchRes = await fetch(`${API}/files/${fileId}/tx`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            },
             body: JSON.stringify({ txHash, blockNumber }),
           });
           if (patchRes.ok) {

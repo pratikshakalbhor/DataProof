@@ -2,17 +2,15 @@
  * ForensicModal.jsx — Word-level diff highlighting
  * Handles docx word-level changes (not just line-level)
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Shield, Microscope, AlertTriangle, RefreshCw,
   FileText, X, Link, ExternalLink,
-  FileSearch, Activity, ShieldCheck, ShieldAlert, RotateCcw
+  FileSearch, Activity, ShieldCheck, ShieldAlert, RotateCcw, Download
 } from 'lucide-react';
 import '../styles/ForensicModal.css';
-
-const API = (process.env.REACT_APP_API_URL || 'http://localhost:5000/api')
-  .replace(/\/api\/?$/, '') + '/api';
+import { apiClient, downloadModifiedFile } from '../utils/api';
 
 // ── Risk Ring ─────────────────────────────────────────────────
 function RiskRing({ score, level }) {
@@ -146,7 +144,7 @@ function HighlightedText({ text, otherText, side }) {
 }
 
 // ── Line-by-line diff with word highlighting ─────────────────
-function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tampName }) {
+function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tampName, origRef, tampRef, onOrigScroll, onTampScroll, currentChange, totalChanges }) {
   const [viewMode, setViewMode] = useState('side'); // side | lines | summary
 
   const origLines = origText?.split('\n') || [];
@@ -218,102 +216,104 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
       {/* ── SIDE BY SIDE VIEW ── */}
       {viewMode === 'side' && (
         <div style={{
-          display:'grid', gridTemplateColumns:'1fr 1fr',
-          gap:0, border:'1px solid #1e293b', borderRadius:10, overflow:'hidden',
+          border:'1px solid #1e293b', borderRadius:10, overflow:'hidden',
+          display:'flex', flexDirection:'column', height:'60vh',
         }}>
-          {/* Original header */}
-          <div style={{
-            padding:'8px 14px',
-            background:'rgba(20,184,166,.08)',
-            borderBottom:'1px solid rgba(20,184,166,.2)',
-            borderRight:'1px solid #1e293b',
-          }}>
-            <div style={{fontSize:10, fontWeight:800, color:'#14b8a6',
-              textTransform:'uppercase', letterSpacing:'.08em'}}>
-              ✅ Original (Blockchain Sealed)
+          {/* Headers */}
+          <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', flexShrink:0}}>
+            <div style={{
+              padding:'8px 14px',
+              background:'rgba(20,184,166,.08)',
+              borderBottom:'1px solid rgba(20,184,166,.2)',
+              borderRight:'1px solid #1e293b',
+            }}>
+              <div style={{fontSize:10, fontWeight:800, color:'#14b8a6',
+                textTransform:'uppercase', letterSpacing:'.08em'}}>
+                ✅ Original (Blockchain Sealed)
+              </div>
+              <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
+                {origName}
+              </div>
             </div>
-            <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
-              {origName}
+            <div style={{
+              padding:'8px 14px',
+              background:'rgba(239,68,68,.06)',
+              borderBottom:'1px solid rgba(239,68,68,.2)',
+            }}>
+              <div style={{fontSize:10, fontWeight:800, color:'#ef4444',
+                textTransform:'uppercase', letterSpacing:'.08em'}}>
+                🔴 Tampered (Modified)
+              </div>
+              <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
+                {tampName}
+              </div>
             </div>
           </div>
 
-          {/* Tampered header */}
-          <div style={{
-            padding:'8px 14px',
-            background:'rgba(239,68,68,.06)',
-            borderBottom:'1px solid rgba(239,68,68,.2)',
-          }}>
-            <div style={{fontSize:10, fontWeight:800, color:'#ef4444',
-              textTransform:'uppercase', letterSpacing:'.08em'}}>
-              🔴 Tampered (Modified)
-            </div>
-            <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
-              {tampName}
-            </div>
+          {/* Paired rows (single scroll container keeps panels in sync) */}
+          <div ref={(el) => { if (origRef) origRef.current = el; if (tampRef) tampRef.current = el; }} onScroll={onOrigScroll}
+            style={{flex:1, overflowY:'auto', overflowX:'hidden'}}>
+            {Array.from({length: maxLen}, (_, i) => {
+              const o = origLines[i] ?? '';
+              const t = tampLines[i] ?? '';
+              const changed = o !== t;
+              const isCurrent = currentChange !== -1 && i === currentChange;
+
+              return (
+                <div key={i} style={{
+                  display:'grid', gridTemplateColumns:'1fr 1fr',
+                  borderBottom:'1px solid #0f1f2e',
+                  ...(isCurrent && { outline:'2px solid #00d4ff', outlineOffset:'-2px' }),
+                }}>
+                  {/* Original cell */}
+                  <div style={{
+                    padding:'6px 14px 6px 10px',
+                    borderRight:'1px solid #1e293b',
+                    background: changed ? 'rgba(239,68,68,.05)' : 'transparent',
+                    display:'flex', gap:8, alignItems:'flex-start',
+                  }}>
+                    <span style={{
+                      fontSize:9, color:'#334155', fontFamily:'monospace',
+                      minWidth:24, paddingTop:2, flexShrink:0, userSelect:'none',
+                    }}>{i+1}</span>
+                    <span style={{
+                      fontSize:12, fontFamily:'monospace', lineHeight:1.6,
+                      overflowWrap:'break-word', wordBreak:'break-word',
+                      whiteSpace:'pre-wrap', flex:1,
+                    }}>
+                      {changed ? (
+                        <HighlightedText text={o} otherText={t} side="orig"/>
+                      ) : (
+                        <span style={{color:'#94a3b8'}}>{o}</span>
+                      )}
+                    </span>
+                  </div>
+                  {/* Tampered cell */}
+                  <div style={{
+                    padding:'6px 14px 6px 10px',
+                    background: changed ? 'rgba(20,184,166,.04)' : 'transparent',
+                    display:'flex', gap:8, alignItems:'flex-start',
+                  }}>
+                    <span style={{
+                      fontSize:9, color:'#334155', fontFamily:'monospace',
+                      minWidth:24, paddingTop:2, flexShrink:0, userSelect:'none',
+                    }}>{i+1}</span>
+                    <span style={{
+                      fontSize:12, fontFamily:'monospace', lineHeight:1.6,
+                      overflowWrap:'break-word', wordBreak:'break-word',
+                      whiteSpace:'pre-wrap', flex:1,
+                    }}>
+                      {changed ? (
+                        <HighlightedText text={t} otherText={o} side="tamp"/>
+                      ) : (
+                        <span style={{color:'#94a3b8'}}>{t}</span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-
-          {/* Line rows */}
-          {Array.from({length: maxLen}, (_, i) => {
-            const o = origLines[i] ?? '';
-            const t = tampLines[i] ?? '';
-            const changed = o !== t;
-            const rowBg = changed
-              ? 'rgba(234,179,8,.04)'
-              : 'transparent';
-
-            return (
-              <React.Fragment key={i}>
-                {/* Orig line */}
-                <div style={{
-                  padding:'3px 14px 3px 10px',
-                  borderBottom:'1px solid #0f1f2e',
-                  borderRight:'1px solid #1e293b',
-                  background: changed ? 'rgba(239,68,68,.05)' : rowBg,
-                  display:'flex', gap:8, alignItems:'flex-start',
-                  minHeight:24,
-                }}>
-                  <span style={{
-                    fontSize:9, color:'#334155', fontFamily:'monospace',
-                    minWidth:24, paddingTop:1, flexShrink:0, userSelect:'none',
-                  }}>{i+1}</span>
-                  <span style={{
-                    fontSize:12, fontFamily:'monospace', lineHeight:1.6,
-                    wordBreak:'break-word', flex:1,
-                  }}>
-                    {changed ? (
-                      <HighlightedText text={o} otherText={t} side="orig"/>
-                    ) : (
-                      <span style={{color:'#94a3b8'}}>{o}</span>
-                    )}
-                  </span>
-                </div>
-
-                {/* Tamp line */}
-                <div key={`t${i}`} style={{
-                  padding:'3px 14px 3px 10px',
-                  borderBottom:'1px solid #0f1f2e',
-                  background: changed ? 'rgba(20,184,166,.04)' : rowBg,
-                  display:'flex', gap:8, alignItems:'flex-start',
-                  minHeight:24,
-                }}>
-                  <span style={{
-                    fontSize:9, color:'#334155', fontFamily:'monospace',
-                    minWidth:24, paddingTop:1, flexShrink:0, userSelect:'none',
-                  }}>{i+1}</span>
-                  <span style={{
-                    fontSize:12, fontFamily:'monospace', lineHeight:1.6,
-                    wordBreak:'break-word', flex:1,
-                  }}>
-                    {changed ? (
-                      <HighlightedText text={t} otherText={o} side="tamp"/>
-                    ) : (
-                      <span style={{color:'#94a3b8'}}>{t}</span>
-                    )}
-                  </span>
-                </div>
-              </React.Fragment>
-            );
-          })}
         </div>
       )}
 
@@ -406,6 +406,26 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
 
 
 
+// ── Cancellation / error helpers ──────────────────────────────
+function isCancelError(e) {
+  return e?.code === 'ERR_CANCELED'
+    || e?.name === 'Canceled'
+    || e?.name === 'AbortError'
+    || e?.message === 'canceled'
+    || e?.message === 'AbortError';
+}
+
+function formatApiError(e) {
+  if (e?.response) {
+    const body = e.response.data;
+    const msg = body?.error || body?.message || (typeof body === 'string' ? body : '');
+    return `HTTP ${e.response.status}${msg ? ': ' + msg : ''}`;
+  }
+  if (e?.code === 'ERR_NETWORK') return 'Network error — backend is unreachable';
+  if (e?.code === 'ECONNABORTED') return 'Request timed out';
+  return e?.message || 'Unknown error';
+}
+
 // ── Main Modal ────────────────────────────────────────────────
 export default function ForensicModal({ fileId, filename, onClose, onRestored }) {
   const [data,      setData]      = useState(null);
@@ -414,20 +434,22 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
   const [tab,       setTab]       = useState('diff');
   const [restoring, setRestoring] = useState(false);
   const [restored,  setRestored]  = useState(false);
+  const [currentChange, setCurrentChange] = useState(0);
+
+  const cancelRef = useRef(null);
+  const origScrollRef = useRef(null);
+  const tampScrollRef = useRef(null);
 
   const fetchData = useCallback(async () => {
     if (!fileId) { setError('No file ID'); setLoading(false); return; }
+    // Abort any in-flight request before starting a new one (prevents races/Stack)
+    if (cancelRef.current) { cancelRef.current.abort(); cancelRef.current = null; }
+    const controller = new AbortController();
+    cancelRef.current = controller;
     setLoading(true); setError('');
     try {
-      const res = await fetch(
-        `${API}/file/forensic-compare/${encodeURIComponent(fileId)}`
-      );
-      if (!res.ok) {
-        let msg = `HTTP ${res.status}`;
-        try { const j = await res.json(); msg = j.error || msg; } catch(_) {}
-        throw new Error(msg);
-      }
-      const json = await res.json();
+      const res = await apiClient.get(`/file/forensic-compare/${encodeURIComponent(fileId)}`, { signal: controller.signal });
+      const json = res.data;
       console.log('[ForensicModal] API Response:', {
         tamperedAvailable: json.tamperedAvailable,
         origTextLen: json.originalText?.length,
@@ -439,29 +461,56 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
         sameContent: json.originalText === json.tamperedText,
       });
       setData(json);
-      setTab(json.isBinary && !json.isTextComparable ? 'preview' : 'diff');
+      // Auto-open comparison view when a modified document is available
+      setTab(json.tamperedAvailable ? 'diff' : (json.isBinary && !json.isTextComparable ? 'preview' : 'diff'));
     } catch(e) {
-      setError(e.message);
+      // Intentionally aborted (unmount / StrictMode remount / new fetch) is not an error
+      if (isCancelError(e)) return;
+      setError(formatApiError(e));
     } finally {
-      setLoading(false);
+      if (cancelRef.current === controller) { cancelRef.current = null; setLoading(false); }
     }
   }, [fileId]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  // ── Synchronized scrolling ─────────────────────────────────
+  let isScrolling = false;
+  const handleOrigScroll = (e) => {
+    if (isScrolling) return;
+    isScrolling = true;
+    if (tampScrollRef.current) tampScrollRef.current.scrollTop = e.target.scrollTop;
+    setTimeout(() => { isScrolling = false; }, 50);
+  };
+  const handleTampScroll = (e) => {
+    if (isScrolling) return;
+    isScrolling = true;
+    if (origScrollRef.current) origScrollRef.current.scrollTop = e.target.scrollTop;
+    setTimeout(() => { isScrolling = false; }, 50);
+  };
+
+  // ── Change navigation ──────────────────────────────────────
+  const goToNextChange = () => {
+    const diffLines = data?.changes || [];
+    if (diffLines.length === 0) return;
+    setCurrentChange((prev) => (prev + 1) % diffLines.length);
+  };
+  const goToPrevChange = () => {
+    const diffLines = data?.changes || [];
+    if (diffLines.length === 0) return;
+    setCurrentChange((prev) => (prev - 1 + diffLines.length) % diffLines.length);
+  };
+
+  useEffect(() => {
+    fetchData();
+    return () => {
+      if (cancelRef.current) { cancelRef.current.abort(); cancelRef.current = null; }
+    };
+  }, [fetchData]);
 
   const handleRestore = async () => {
     setRestoring(true);
     try {
-      const res = await fetch(
-        `${API}/restore/${encodeURIComponent(fileId)}`,
-        { method: 'POST' }
-      );
-      if (!res.ok) {
-        let msg = `HTTP ${res.status}`;
-        try { const j = await res.json(); msg = j.error || msg; } catch(_){}
-        throw new Error(msg);
-      }
-      const blob = await res.blob();
+      const res = await apiClient.post(`/restore/${encodeURIComponent(fileId)}`, {}, { responseType: 'blob' });
+      const blob = res.data;
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
@@ -476,6 +525,17 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
     }
   };
 
+  const handleDownloadModified = async () => {
+    if (!data?.fileId) return;
+    try {
+      const ext = data.fileName ? '.' + data.fileName.split('.').pop() : '';
+      const modifiedName = `${data.fileName || fileId}_modified${ext}`;
+      await downloadModifiedFile(data.fileId, modifiedName);
+    } catch(e) {
+      setError('Download modified failed: ' + e.message);
+    }
+  };
+
 
 
   // Resolve clean text
@@ -486,8 +546,8 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
 
   const changes          = data?.changes || data?.diff || [];
   const isCritical        = data?.riskLevel === 'CRITICAL' || data?.riskLevel === 'HIGH';
-  const canRestore        = (data?.status === 'tampered' || !data?.isIdentical)
-                            && !restored && data?.tamperedAvailable !== false;
+  const canRestore = (data?.status === 'tampered' || !data?.isIdentical)
+                        && !restored;
   const origName  = data?.fileName || filename || fileId;
   const tampName  = `${origName} (modified)`;
 
@@ -522,7 +582,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                     <ShieldAlert size={11} style={{marginRight:4}}/>TAMPER DETECTED
                   </motion.span>
                 )}
-                {data?.isIdentical && !loading && (
+                {data && !loading && !isCritical && (
                   <span className="badge badge-valid">
                     <ShieldCheck size={11} style={{marginRight:4}}/>VERIFIED
                   </span>
@@ -558,6 +618,19 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                   {label}
                 </button>
               ))}
+              <button
+                className="forensic-tab forensic-action"
+                onClick={()=>{ setTab('diff'); fetchData(); }}
+                disabled={loading}
+                title="Re-fetch the forensic comparison">
+                <RefreshCw size={13} style={{verticalAlign:'middle',marginRight:4}}/>Retry
+              </button>
+              <button
+                className="forensic-tab forensic-action"
+                onClick={onClose}
+                title="Close the forensic report">
+                <X size={13} style={{verticalAlign:'middle',marginRight:4}}/>Close
+              </button>
             </div>
 
             <button onClick={onClose} className="forensic-close">
@@ -607,10 +680,10 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                 <div className="forensic-error-hint">
                   <strong>Possible causes:</strong>
                   <ul>
-                    <li>File not saved locally during upload</li>
-                    <li>Tampered file not saved to vault during Verify</li>
-                    <li>Backend server not running</li>
-                    <li>Route /api/file/forensic-compare/:fileId missing</li>
+                    <li>You are not the owner of this document (access denied)</li>
+                    <li>The document no longer exists (removed or trashed)</li>
+                    <li>The original file is missing from storage (vault/IPFS/backup)</li>
+                    <li>Backend server not running or API base URL misconfigured</li>
                   </ul>
                 </div>
               </div>
@@ -621,6 +694,29 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                 {/* DIFF TAB */}
                 {tab === 'diff' && (
                   <div className="forensic-diff-wrap">
+                    {data.tamperedAvailable && changes && changes.length > 0 && (
+                      <div style={{
+                        display:'flex', alignItems:'center', gap:10,
+                        padding:'10px 16px', marginBottom:10,
+                        background:'rgba(0,212,255,.08)',
+                        border:'1px solid rgba(0,212,255,.2)',
+                        borderRadius:10,
+                      }}>
+                        <button onClick={goToPrevChange} disabled={currentChange === 0} style={{
+                          padding:'6px 14px', borderRadius:8, border:'1px solid rgba(255,255,255,.15)',
+                          background:'rgba(255,255,255,.08)', color:'#e2e8f0', cursor:'pointer',
+                          fontSize:12, fontWeight:700,
+                        }}>◀ Previous Change</button>
+                        <span style={{fontSize:11, color:'#64748b', fontFamily:'monospace'}}>
+                          Change {currentChange + 1} of {changes.length}
+                        </span>
+                        <button onClick={goToNextChange} disabled={currentChange >= changes.length - 1} style={{
+                          padding:'6px 14px', borderRadius:8, border:'1px solid rgba(255,255,255,.15)',
+                          background:'rgba(255,255,255,.08)', color:'#e2e8f0', cursor:'pointer',
+                          fontSize:12, fontWeight:700,
+                        }}>Next Change ▶</button>
+                      </div>
+                    )}
                     {!data.tamperedAvailable ? (
                       <div style={{textAlign:'center', padding:40}}>
                         <div style={{
@@ -629,15 +725,15 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                           display:'flex', alignItems:'center', justifyContent:'center',
                           margin:'0 auto 16px',
                         }}>
-                          <AlertTriangle size={28} color="#f59e0b"/>
+                          <FileSearch size={28} color="#f59e0b"/>
                         </div>
                         <h3 style={{color:'#f59e0b', fontSize:15, fontWeight:700, marginBottom:8}}>
-                          No Tampered Version Available
+                          No modified document available for comparison.
                         </h3>
                         <p style={{color:'#94a3b8', fontSize:12, lineHeight:1.7,
                           maxWidth:420, margin:'0 auto'}}>
                           {data.tamperedMessage ||
-                            'Go to Verify page and upload a modified copy of this file.'}
+                            'The original document is secured and verified. Upload a modified copy on the Verify page to generate a diff.'}
                         </p>
                       </div>
                     ) : origClean && tampClean ? (
@@ -647,6 +743,12 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         changes={changes}
                         origName={origName}
                         tampName={tampName}
+                        origRef={origScrollRef}
+                        tampRef={tampScrollRef}
+                        onOrigScroll={handleOrigScroll}
+                        onTampScroll={handleTampScroll}
+                        currentChange={currentChange}
+                        totalChanges={changes?.length || 0}
                       />
                     ) : (
                       <div style={{textAlign:'center', padding:40, color:'#64748b', fontSize:12}}>
@@ -796,6 +898,12 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                           animation:'spin 1s linear infinite'}}/>Restoring...</>
                       : <><RotateCcw size={14} style={{marginRight:6}}/>Restore Original</>
                     }
+                  </motion.button>
+                )}
+                {data.tamperedAvailable && (
+                  <motion.button whileHover={{scale:1.03}} whileTap={{scale:0.97}}
+                    onClick={handleDownloadModified} className="btn-restore">
+                    <Download size={14} style={{marginRight:6}}/>Download Modified
                   </motion.button>
                 )}
                 <button onClick={onClose} className="btn-close-modal">Close</button>

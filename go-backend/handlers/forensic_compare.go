@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
+	"github.com/jackc/pgx/v5"
 
 	"cryptovault/database"
 	"cryptovault/models"
@@ -29,50 +30,80 @@ func sha256Hex(data []byte) string {
 }
 
 func isTextContent(data []byte) bool {
-	if len(data) == 0 { return true }
+	if len(data) == 0 {
+		return true
+	}
 	sample := data
-	if len(sample) > 8192 { sample = data[:8192] }
+	if len(sample) > 8192 {
+		sample = data[:8192]
+	}
 	return utf8.Valid(sample)
 }
 
 func riskScore(a, b []byte) int {
-	if sha256Hex(a) == sha256Hex(b) { return 0 }
+	if sha256Hex(a) == sha256Hex(b) {
+		return 0
+	}
 	maxLen := len(a)
-	if len(b) > maxLen { maxLen = len(b) }
+	if len(b) > maxLen {
+		maxLen = len(b)
+	}
 	minLen := len(a)
-	if len(b) < minLen { minLen = len(b) }
+	if len(b) < minLen {
+		minLen = len(b)
+	}
 	diff := 0
 	for i := 0; i < minLen; i++ {
-		if a[i] != b[i] { diff++ }
+		if a[i] != b[i] {
+			diff++
+		}
 	}
 	diff += maxLen - minLen
 	score := int(float64(diff) / float64(maxLen) * 100)
-	if score < 5 { score = 5 }
-	if score > 100 { score = 100 }
+	if score < 5 {
+		score = 5
+	}
+	if score > 100 {
+		score = 100
+	}
 	return score
 }
 
 func riskLevel(score int) string {
 	switch {
-	case score == 0:  return "SECURE"
-	case score <= 20: return "LOW"
-	case score <= 50: return "MEDIUM"
-	case score <= 80: return "HIGH"
-	default:          return "CRITICAL"
+	case score == 0:
+		return "SECURE"
+	case score <= 20:
+		return "LOW"
+	case score <= 50:
+		return "MEDIUM"
+	case score <= 80:
+		return "HIGH"
+	default:
+		return "CRITICAL"
 	}
 }
 
 func detectMime(filename string) string {
 	switch strings.ToLower(filepath.Ext(filename)) {
-	case ".docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".pdf":  return "application/pdf"
-	case ".png":  return "image/png"
-	case ".jpg", ".jpeg": return "image/jpeg"
-	case ".txt":  return "text/plain"
-	case ".json": return "application/json"
-	case ".csv":  return "text/csv"
-	case ".md":   return "text/markdown"
-	default:      return "application/octet-stream"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".pdf":
+		return "application/pdf"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".txt":
+		return "text/plain"
+	case ".json":
+		return "application/json"
+	case ".csv":
+		return "text/csv"
+	case ".md":
+		return "text/markdown"
+	default:
+		return "application/octet-stream"
 	}
 }
 
@@ -85,15 +116,23 @@ func generateLineDiff(origText, tampText string) []map[string]interface{} {
 	added, removed, modified := 0, 0, 0
 
 	maxLines := len(origLines)
-	if len(tampLines) > maxLines { maxLines = len(tampLines) }
+	if len(tampLines) > maxLines {
+		maxLines = len(tampLines)
+	}
 
 	for i := 0; i < maxLines && len(changes) < 100; i++ {
 		orig := ""
 		tamp := ""
-		if i < len(origLines) { orig = origLines[i] }
-		if i < len(tampLines) { tamp = tampLines[i] }
+		if i < len(origLines) {
+			orig = origLines[i]
+		}
+		if i < len(tampLines) {
+			tamp = tampLines[i]
+		}
 
-		if orig == tamp { continue }
+		if orig == tamp {
+			continue
+		}
 
 		lineNum := i + 1
 		if orig == "" {
@@ -134,11 +173,11 @@ func splitLines(text string) []string {
 	return lines
 }
 
-// ═══════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 // readOriginalBytes — IPFS-first, local fallback
 // This is the KEY fix for production deployment.
 // Production (Render) has no local disk → must fetch from IPFS.
-// ═══════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 	// 1. Try IPFS first (works in both local and production)
 	if record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only") {
@@ -151,17 +190,42 @@ func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 		fmt.Printf("[readOriginal] ⚠️ IPFS fetch failed: %v\n", err)
 	}
 
-	// 2. Fallback to local backup (dev mode only)
-	if record.BackupPath != "" {
-		raw, err := os.ReadFile(record.BackupPath)
-		if err == nil {
-			decrypted, err := utils.DecryptAES(raw)
-			if err == nil { return decrypted, nil }
+	// 2. Local vault via encrypted_url (dev mode): "local-vault://<filename>"
+	//    The plaintext original is stored at vault/<filename>. This handles
+	//    legacy records where backup_path/vault_path columns are empty.
+	if record.EncryptedURL != "" && strings.HasPrefix(record.EncryptedURL, "local-vault://") {
+		vaultName := strings.TrimPrefix(record.EncryptedURL, "local-vault://")
+		if raw, err := os.ReadFile(filepath.Join("vault", vaultName)); err == nil && len(raw) > 0 {
+			fmt.Printf("[readOriginal] ✅ Got %d bytes from local vault (encrypted_url)\n", len(raw))
 			return raw, nil
 		}
 	}
 
-	// 3. Fallback to local vault (dev mode only)
+	// 3. Fallback to local backup (dev mode only) — explicit path
+	if record.BackupPath != "" {
+		raw, err := os.ReadFile(record.BackupPath)
+		if err == nil {
+			decrypted, err := utils.DecryptAES(raw)
+			if err == nil {
+				return decrypted, nil
+			}
+			return raw, nil
+		}
+	}
+
+	// 4. Derive backup path from file_id (legacy records: backup_path not populated)
+	if record.BackupPath == "" && record.FileID != "" {
+		derived, err := os.ReadFile(filepath.Join("backup", record.FileID+"_original"+filepath.Ext(record.Filename)))
+		if err == nil {
+			decrypted, derr := utils.DecryptAES(derived)
+			if derr == nil {
+				return decrypted, nil
+			}
+			return derived, nil
+		}
+	}
+
+	// 5. Fallback to local vault (dev mode only) — explicit path
 	if record.VaultPath != "" {
 		raw, err := os.ReadFile(record.VaultPath)
 		if err == nil && len(raw) > 0 {
@@ -173,7 +237,7 @@ func readOriginalBytes(record models.FileRecord) ([]byte, error) {
 }
 
 // readTamperedBytes reads the tampered file
-// Priority: MongoDB tamperedText > local tampered path > IPFS tamperedCID
+// Priority: PostgreSQL tamperedText > local tampered path > IPFS tamperedCID
 func readTamperedBytes(record models.FileRecord) ([]byte, error) {
 	// 1. Try TamperedPath (local dev mode)
 	if record.TamperedPath != "" {
@@ -207,25 +271,53 @@ func readTamperedBytes(record models.FileRecord) ([]byte, error) {
 	return nil, fmt.Errorf("no tampered file found")
 }
 
-// ════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 // ForensicCompare — GET /api/file/forensic-compare/:fileId
 // Now works in production by fetching from IPFS
-// ════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 func ForensicCompare(c *gin.Context) {
 	fileId := c.Param("fileId")
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var record models.FileRecord
-	if err := col.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+	var sharedWith []string
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
+			COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
+			COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
+			visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
+			updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
+			COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
+			chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
+			self_registered, created_at
+		 FROM documents WHERE file_id = $1`,
+		fileId).Scan(
+		&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
+		&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
+		&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
+		&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
+		&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
+		&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
+		&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
+		&record.SelfRegistered, &record.CreatedAt)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
 		return
 	}
+	record.SharedWith = sharedWith
 
 	mimeType := record.MimeType
-	if mimeType == "" { mimeType = detectMime(record.Filename) }
+	if mimeType == "" {
+		mimeType = detectMime(record.Filename)
+	}
 	ext := strings.ToLower(filepath.Ext(record.Filename))
 
 	// ── Read ORIGINAL from IPFS (primary) or local backup (fallback) ──
@@ -250,10 +342,20 @@ func ForensicCompare(c *gin.Context) {
 
 	// ── No tampered version ──
 	if !tamperedAvailable {
+		// If the DB status already says tampered but we can't find the file,
+		// still reflect the known tampered state rather than claiming SECURE.
+		riskScore := 0
+		riskLevel := "SECURE"
+		displayStatus := record.Status
+		if strings.EqualFold(record.Status, "tampered") {
+			riskScore = 75
+			riskLevel = "HIGH"
+			displayStatus = "tampered"
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":           true,
 			"tamperedAvailable": false,
-			"tamperedMessage":   "No tampered version yet. Go to Verify page and upload a modified copy of this file.",
+			"tamperedMessage":   "No modified document available for comparison. Upload a modified copy to generate a forensic diff.",
 			"fileId":            record.FileID,
 			"fileName":          record.Filename,
 			"mimeType":          mimeType,
@@ -264,9 +366,9 @@ func ForensicCompare(c *gin.Context) {
 			"originalHash":      origHash,
 			"modifiedHash":      "",
 			"txHash":            record.TxHash,
-			"status":            record.Status,
-			"riskScore":         0,
-			"riskLevel":         "SECURE",
+			"status":            displayStatus,
+			"riskScore":         riskScore,
+			"riskLevel":         riskLevel,
 			"isBinary":          !isTextContent(origBytes),
 			"isTextComparable":  origText != "",
 			"isIdentical":       true,
@@ -286,10 +388,14 @@ func ForensicCompare(c *gin.Context) {
 	fmt.Printf("[ForensicCompare] tampHash=%s origText=%d chars tampText=%d chars\n",
 		tampHash[:16], len(origText), len(tampText))
 
-	score  := riskScore(origBytes, tampBytes)
-	level  := riskLevel(score)
+	score := riskScore(origBytes, tampBytes)
+	level := riskLevel(score)
 	status := record.Status
-	if origHash != tampHash { status = "tampered" } else { status = "valid" }
+	if origHash != tampHash {
+		status = "tampered"
+	} else {
+		status = "valid"
+	}
 
 	// Line diff
 	changes := generateLineDiff(origText, tampText)
@@ -312,43 +418,64 @@ func ForensicCompare(c *gin.Context) {
 		"mimeType":          mimeType,
 		"originalText":      origText,
 		"tamperedText":      tampText,
-		"original":          func() string { if isBin { return origB64 }; return origText }(),
-		"modified":          func() string { if isBin { return tampB64 }; return tampText }(),
-		"originalHash":      origHash,
-		"modifiedHash":      tampHash,
-		"txHash":            record.TxHash,
-		"status":            status,
-		"riskScore":         score,
-		"riskLevel":         level,
-		"isBinary":          isBin,
-		"isTextComparable":  origText != "",
-		"isIdentical":       origHash == tampHash,
-		"diff":              changes,
-		"changes":           changes,
+		"original": func() string {
+			if isBin {
+				return origB64
+			}
+			return origText
+		}(),
+		"modified": func() string {
+			if isBin {
+				return tampB64
+			}
+			return tampText
+		}(),
+		"originalHash":     origHash,
+		"modifiedHash":     tampHash,
+		"txHash":           record.TxHash,
+		"status":           status,
+		"riskScore":        score,
+		"riskLevel":        level,
+		"isBinary":         isBin,
+		"isTextComparable": origText != "",
+		"isIdentical":      origHash == tampHash,
+		"diff":             changes,
+		"changes":          changes,
 		"changeSummary": map[string]interface{}{
 			"totalChanges": len(changes),
 			"hasChanges":   len(changes) > 0,
 		},
-		"walletAddress":     record.WalletAddress,
-		"uploadedAt":        record.UploadedAt,
-		"fileSize":          record.FileSize,
+		"walletAddress": record.WalletAddress,
+		"uploadedAt":    record.UploadedAt,
+		"fileSize":      record.FileSize,
 	})
 }
 
-// ════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 // ForensicRestore — POST /api/restore/:fileId
 // Now fetches original from IPFS (production-ready)
-// ════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 func ForensicRestore(c *gin.Context) {
 	fileId := c.Param("fileId")
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var record models.FileRecord
-	if err := col.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, COALESCE(original_hash, ''), filename, wallet_address,
+			COALESCE(tx_hash, ''), block_number, status,
+			COALESCE(ipfs_cid, ''), COALESCE(backup_path, ''), COALESCE(vault_path, '')
+		 FROM documents WHERE file_id = $1`,
+		fileId).Scan(&record.ID, &record.FileID, &record.OriginalHash, &record.Filename,
+		&record.WalletAddress, &record.TxHash, &record.BlockNumber, &record.Status,
+		&record.IpfsCID, &record.BackupPath, &record.VaultPath)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
 		return
 	}
 
@@ -361,18 +488,42 @@ func ForensicRestore(c *gin.Context) {
 		return
 	}
 
+	// ── Verify SHA-256 integrity against trusted original hash ──
+	recoveredHash := strings.ToLower(sha256Hex(origBytes))
+	trustedHash := strings.ToLower(strings.TrimPrefix(record.OriginalHash, "0x"))
+	if recoveredHash != trustedHash {
+		shortRecovered := recoveredHash
+		if len(shortRecovered) > 16 { shortRecovered = shortRecovered[:16] }
+		shortTrusted := trustedHash
+		if len(shortTrusted) > 16 { shortTrusted = shortTrusted[:16] }
+		LogAudit(record.WalletAddress, fileId, record.Filename, "FILE_RESTORE_INTEGRITY_FAILED",
+			record.TxHash, record.BlockNumber,
+			fmt.Sprintf("Recovered SHA-256 %s does not match trusted hash %s", shortRecovered, shortTrusted))
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Original file integrity verification failed — recovered hash does not match trusted original hash",
+		})
+		return
+	}
+
 	// Update DB status to valid
 	now := time.Now()
-	col.UpdateOne(ctx, bson.M{"fileId": fileId}, bson.M{
-		"$set": bson.M{"status": "valid", "updatedAt": now},
-	})
+	err = database.Exec(ctx,
+		`UPDATE documents SET status = $1, updated_at = $2 WHERE file_id = $3`,
+		"valid", now, fileId)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update document status"})
+		return
+	}
 
-	// Audit log
+	// Audit log for recovery
 	LogAudit(record.WalletAddress, fileId, record.Filename, "FILE_RESTORED",
-		record.TxHash, record.BlockNumber, "Original file restored from IPFS backup")
+		record.TxHash, record.BlockNumber,
+		fmt.Sprintf("Original file recovered and verified (SHA-256: %s)", recoveredHash[:16]))
 
 	mimeType := record.MimeType
-	if mimeType == "" { mimeType = detectMime(record.Filename) }
+	if mimeType == "" {
+		mimeType = detectMime(record.Filename)
+	}
 
 	c.Header("Content-Disposition",
 		fmt.Sprintf(`attachment; filename="RESTORED_%s"`, record.Filename))
@@ -381,10 +532,10 @@ func ForensicRestore(c *gin.Context) {
 	c.Data(http.StatusOK, mimeType, origBytes)
 }
 
-// ════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════════════════
 // ForensicCompareWithUpload — POST /api/file/forensic-compare/:fileId
-// Stores tampered file text in MongoDB for production access
-// ════════════════════════════════════════════════════════════
+// Stores tampered file text in PostgreSQL for production access
+// ═════════════════════════════════════════════════════════════════════════════════
 func ForensicCompareWithUpload(c *gin.Context) {
 	fileId := c.Param("fileId")
 
@@ -403,13 +554,23 @@ func ForensicCompareWithUpload(c *gin.Context) {
 	}
 
 	// 2. Fetch original record
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var record models.FileRecord
-	if err := col.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+	err = database.QueryRow(ctx,
+		`SELECT id, file_id, filename, COALESCE(mime_type, ''), COALESCE(ipfs_cid, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			wallet_address, uploaded_at, file_size
+		 FROM documents WHERE file_id = $1`,
+		fileId).Scan(&record.ID, &record.FileID, &record.Filename, &record.MimeType,
+		&record.IpfsCID, &record.BackupPath, &record.VaultPath, &record.WalletAddress,
+		&record.UploadedAt, &record.FileSize)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File record not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
 		return
 	}
 
@@ -454,10 +615,10 @@ func ForensicCompareWithUpload(c *gin.Context) {
 		tampB64 = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(tampBytes)
 	}
 
-	// 5. Save tampered file locally (dev) AND store tampered text in MongoDB (production-safe)
-	updateFields := bson.M{
-		"status":       status,
-		"tamperedText": tampText,
+	// 5. Save tampered file locally (dev) AND store tampered text in PostgreSQL (production-safe)
+	updateFields := map[string]interface{}{
+		"status":        status,
+		"tampered_text": tampText,
 	}
 
 	if utils.IsLocal() {
@@ -465,7 +626,7 @@ func ForensicCompareWithUpload(c *gin.Context) {
 		cleanName := strings.ReplaceAll(record.Filename, " ", "_")
 		tamperedPath := filepath.Join("tampered", record.FileID+"_"+cleanName)
 		os.WriteFile(tamperedPath, tampBytes, 0644)
-		updateFields["tamperedPath"] = tamperedPath
+		updateFields["tampered_path"] = tamperedPath
 	}
 
 	// Upload tampered file to IPFS for production access
@@ -474,7 +635,7 @@ func ForensicCompareWithUpload(c *gin.Context) {
 		if encErr == nil {
 			_, tampCID, uploadErr := utils.UploadToPinata(encTamp, "tampered_"+record.Filename)
 			if uploadErr == nil {
-				updateFields["tamperedCID"] = tampCID
+				updateFields["tampered_cid"] = tampCID
 				fmt.Printf("[ForensicCompare] ✅ Tampered file uploaded to IPFS: %s\n", tampCID)
 			} else {
 				fmt.Printf("[ForensicCompare] ⚠️ Tampered IPFS upload failed: %v\n", uploadErr)
@@ -482,10 +643,29 @@ func ForensicCompareWithUpload(c *gin.Context) {
 		}
 	}
 
-	col.UpdateOne(ctx,
-		bson.M{"fileId": record.FileID},
-		bson.M{"$set": updateFields},
-	)
+	// Build dynamic UPDATE query
+	setClauses := []string{}
+	args := []interface{}{}
+	argIdx := 1
+	for k, v := range updateFields {
+		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", k, argIdx))
+		args = append(args, v)
+		argIdx++
+	}
+	setClauses = append(setClauses, fmt.Sprintf("updated_at = $%d", argIdx))
+	args = append(args, time.Now())
+	argIdx++
+	args = append(args, record.FileID)
+
+	query := fmt.Sprintf("UPDATE documents SET %s WHERE file_id = $%d",
+		strings.Join(setClauses, ", "), argIdx)
+
+	err = database.Exec(ctx, query, args...)
+	if err != nil {
+		log.Printf("❌ Failed to update forensic compare data: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save comparison"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":           true,
@@ -495,19 +675,29 @@ func ForensicCompareWithUpload(c *gin.Context) {
 		"mimeType":          mimeType,
 		"originalText":      origText,
 		"tamperedText":      tampText,
-		"original":          func() string { if isBin { return origB64 }; return origText }(),
-		"modified":          func() string { if isBin { return tampB64 }; return tampText }(),
-		"originalHash":      origHash,
-		"modifiedHash":      tampHash,
-		"txHash":            record.TxHash,
-		"status":            status,
-		"riskScore":         score,
-		"riskLevel":         level,
-		"isBinary":          isBin,
-		"isTextComparable":  origText != "",
-		"isIdentical":       origHash == tampHash,
-		"diff":              changes,
-		"changes":           changes,
+		"original": func() string {
+			if isBin {
+				return origB64
+			}
+			return origText
+		}(),
+		"modified": func() string {
+			if isBin {
+				return tampB64
+			}
+			return tampText
+		}(),
+		"originalHash":     origHash,
+		"modifiedHash":     tampHash,
+		"txHash":           record.TxHash,
+		"status":           status,
+		"riskScore":        score,
+		"riskLevel":        level,
+		"isBinary":         isBin,
+		"isTextComparable": origText != "",
+		"isIdentical":      origHash == tampHash,
+		"diff":             changes,
+		"changes":          changes,
 		"changeSummary": map[string]interface{}{
 			"totalChanges": len(changes),
 			"hasChanges":   len(changes) > 0,
@@ -523,15 +713,21 @@ func extractTextByType(data []byte, ext string) string {
 	switch ext {
 	case ".docx":
 		text, err := utils.ExtractDocxTextFromBytes(data)
-		if err != nil { return "" }
+		if err != nil {
+			return ""
+		}
 		return text
 	case ".txt", ".json", ".csv", ".md", ".go", ".py",
 		".js", ".jsx", ".ts", ".tsx", ".html", ".css",
 		".yaml", ".yml", ".env", ".sh", ".sql":
-		if isTextContent(data) { return string(data) }
+		if isTextContent(data) {
+			return string(data)
+		}
 		return ""
 	default:
-		if isTextContent(data) { return string(data) }
+		if isTextContent(data) {
+			return string(data)
+		}
 		return ""
 	}
 }

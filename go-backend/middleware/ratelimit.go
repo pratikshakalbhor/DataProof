@@ -35,7 +35,7 @@ func RateLimit(maxRequests int, window time.Duration) gin.HandlerFunc {
 				c.Abort()
 				return
 			}
-			// Update last time only if not exceeding? Wait, standard window logic: 
+			// Update last time only if not exceeding? Wait, standard window logic:
 			// if within window, we just increment. The window doesn't slide with every request if we want a fixed window.
 			// Let's reset the time if the window passed (handled above), otherwise keep the window start time as `last`.
 			// So no need to update `last` on every request.

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"cryptovault/database"
 )
@@ -21,33 +19,49 @@ func GetNotifications(c *gin.Context) {
 		return
 	}
 
-	col := database.GetCollection("notifications")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	opts   := options.Find().
-		SetSort(bson.M{"createdAt": -1}).
-		SetLimit(50)
-
-	cursor, err := col.Find(ctx, bson.M{"user": wallet}, opts)
+	rows, err := database.Query(ctx,
+		`SELECT id, user_wallet, message, notif_type, file_id, read, created_at
+		 FROM notifications WHERE user_wallet = $1
+		 ORDER BY created_at DESC LIMIT 50`,
+		wallet)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true, "notifications": []interface{}{}, "unread": 0,
 		})
 		return
 	}
-	defer cursor.Close(ctx)
+	defer rows.Close()
 
-	var notifications []bson.M
-	cursor.All(ctx, &notifications)
-	if notifications == nil {
-		notifications = []bson.M{}
+	type notification struct {
+		ID         int       `json:"id"`
+		UserWallet string    `json:"userWallet"`
+		Message    string    `json:"message"`
+		Type       string    `json:"type"`
+		FileID     string    `json:"fileId"`
+		Read       bool      `json:"read"`
+		CreatedAt  time.Time `json:"createdAt"`
 	}
 
-	unread, _ := col.CountDocuments(ctx, bson.M{
-		"user": wallet,
-		"read": false,
-	})
+	var notifications []notification
+	for rows.Next() {
+		var n notification
+		if err := rows.Scan(&n.ID, &n.UserWallet, &n.Message, &n.Type, &n.FileID, &n.Read, &n.CreatedAt); err != nil {
+			continue
+		}
+		notifications = append(notifications, n)
+	}
+
+	if notifications == nil {
+		notifications = []notification{}
+	}
+
+	unreadRow := database.QueryRow(ctx,
+		`SELECT COUNT(*) FROM notifications WHERE user_wallet = $1 AND read = FALSE`, wallet)
+	var unread int64
+	unreadRow.Scan(&unread)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":       true,
@@ -65,18 +79,20 @@ func MarkNotificationsRead(c *gin.Context) {
 		return
 	}
 
-	col := database.GetCollection("notifications")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	result, _ := col.UpdateMany(ctx,
-		bson.M{"user": wallet, "read": false},
-		bson.M{"$set": bson.M{"read": true}},
-	)
+	err := database.Exec(ctx,
+		`UPDATE notifications SET read = TRUE WHERE user_wallet = $1 AND read = FALSE`,
+		wallet)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to mark notifications read"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"updated": result.ModifiedCount,
+		"updated": 0,
 	})
 }
 
@@ -104,28 +120,24 @@ func CreateNotification(wallet, message, notifType, fileId string) {
 		return
 	}
 
-	col := database.GetCollection("notifications")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	col.InsertOne(ctx, bson.M{
-		"user":      wallet,
-		"message":   message,
-		"type":      notifType,
-		"fileId":    fileId,
-		"read":      false,
-		"createdAt": time.Now(),
-	})
+	err := database.Exec(ctx,
+		`INSERT INTO notifications (user_wallet, message, notif_type, file_id, read, created_at)
+		 VALUES ($1, $2, $3, $4, FALSE, NOW())`,
+		wallet, message, notifType, fileId)
+	if err != nil {
+		fmt.Printf("[NOTIFICATION ERROR] Failed to insert: %v\n", err)
+	}
 }
 
 // ── SMART NOTIFICATION MESSAGES ───────────────
-// Upload success
 func NotifyUpload(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("📁 File '%s' uploaded & saved to blockchain registry", filename)
 	CreateNotification(wallet, msg, "success", fileId)
 }
 
-// Blockchain TX confirmed
 func NotifyBlockchainSealed(wallet, filename, txHash, fileId string) {
 	short := txHash
 	if len(txHash) > 16 {
@@ -135,37 +147,40 @@ func NotifyBlockchainSealed(wallet, filename, txHash, fileId string) {
 	CreateNotification(wallet, msg, "success", fileId)
 }
 
-// Verify valid
 func NotifyVerifyValid(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("✅ File '%s' verified — integrity confirmed, no tampering detected", filename)
 	CreateNotification(wallet, msg, "success", fileId)
 }
 
-// Tamper detected — RED ALERT!
 func NotifyTamperDetected(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("🚨 SECURITY ALERT: '%s' has been TAMPERED! File hash mismatch detected. Restore immediately!", filename)
 	CreateNotification(wallet, msg, "error", fileId)
 }
 
-// File expiry warning
 func NotifyExpiryWarning(wallet, filename, fileId string, daysLeft int) {
 	msg := fmt.Sprintf("⚠️ File '%s' expires in %d day(s). Renew or download before expiry!", filename, daysLeft)
 	CreateNotification(wallet, msg, "warning", fileId)
 }
 
-// File restored
 func NotifyRestored(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("🔄 File '%s' successfully restored to original version", filename)
 	CreateNotification(wallet, msg, "success", fileId)
 }
 
-// File revoked
 func NotifyRevoked(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("🔒 File '%s' has been revoked and is no longer accessible", filename)
 	CreateNotification(wallet, msg, "warning", fileId)
 }
 
-// File shared
+func NotifyChainVerified(wallet, filename, txHash, fileId string) {
+	short := txHash
+	if len(txHash) > 16 {
+		short = txHash[:10] + "..." + txHash[len(txHash)-6:]
+	}
+	msg := fmt.Sprintf("⛓️ '%s' verified on Ethereum! TX: %s", filename, short)
+	CreateNotification(wallet, msg, "success", fileId)
+}
+
 func NotifyShared(wallet, filename, fileId string) {
 	msg := fmt.Sprintf("🔗 File '%s' verification link has been shared", filename)
 	CreateNotification(wallet, msg, "info", fileId)

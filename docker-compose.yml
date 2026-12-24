@@ -1,0 +1,29 @@
+version: "3.8"
+
+services:
+  dataproof-postgres:
+    image: postgres:16-alpine
+    container_name: dataproof-dev-db
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: dataproof
+      POSTGRES_PASSWORD: dataproof_dev_password
+      POSTGRES_DB: dataproof_dev
+    volumes:
+      - dataproof-dev-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dataproof -d dataproof_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - dataproof-dev-net
+
+volumes:
+  dataproof-dev-pgdata:
+
+networks:
+  dataproof-dev-net:
+    driver: bridge

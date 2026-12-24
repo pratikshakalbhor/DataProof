@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import '../styles/Login.css';
 import { scalePop, cardVariants, staggerContainer, fadeIn } from '../utils/animations';
 import { CheckCircle, Lock, AlertTriangle, ArrowRight } from 'lucide-react';
+import { ethers } from 'ethers';
+import { requestNonce, verifySignature } from '../utils/api';
 
 const WALLETS = [
   {
@@ -25,7 +27,7 @@ export default function Login({ onConnected }) {
   const [address,          setAddress]          = useState('');
   const [isConnecting,     setIsConnecting]     = useState(false);
 
-  const connectMetaMask = async () => {
+  const connectAndSignIn = async () => {
     if (isConnecting) return;
     setIsConnecting(true);
     setStatus('connecting');
@@ -33,49 +35,83 @@ export default function Login({ onConnected }) {
     setError('');
 
     try {
-      if (!window.ethereum) {
-        window.alert('MetaMask not found');
-        window.open('https://metamask.io/download/', '_blank');
+      if (!window.ethereum || !window.ethereum.isMetaMask) {
+        setError('MetaMask not found. Please install MetaMask browser extension.');
         setIsConnecting(false);
-        setStatus('idle');
+        setStatus('error');
         return;
       }
 
-      // ✅ Force a fresh connection popup every time
+      // Step 1: Connect MetaMask and request accounts
       try {
         await window.ethereum.request({
           method: 'wallet_requestPermissions',
           params: [{ eth_accounts: {} }],
         });
       } catch (err) {
-        if (err.code === 4001) throw err; 
+        if (err.code === 4001) throw err;
       }
 
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
       if (!accounts.length) throw new Error('No accounts found. Please unlock MetaMask.');
 
-      const chainId = await window.ethereum.request({ method: 'eth_chainId' });
-      if (chainId !== '0xaa36a7') {
+      const walletAddr = accounts[0];
+      setAddress(walletAddr);
+
+      // Step 2: Ensure Sepolia network
+      const expectedChainId = '0x' + parseInt(process.env.REACT_APP_CHAIN_ID || '31337', 10).toString(16);
+      const currentChainId = await window.ethereum.request({ method: 'eth_chainId' });
+      if (currentChainId !== expectedChainId) {
         try {
-          await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] });
-        } catch {
           await window.ethereum.request({
-            method: 'wallet_addEthereumChain',
-            params: [{
-              chainId: '0xaa36a7',
-              chainName: 'Sepolia Testnet',
-              nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
-              rpcUrls: ['https://rpc.sepolia.org'],
-              blockExplorerUrls: ['https://sepolia.etherscan.io'],
-            }],
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: expectedChainId }],
           });
+        } catch (switchError) {
+          if (switchError.code === 4902) {
+            await window.ethereum.request({
+              method: 'wallet_addEthereumChain',
+              params: [{
+                chainId: expectedChainId,
+                chainName: 'Local Hardhat',
+                nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
+                rpcUrls: ['http://127.0.0.1:8545'],
+                blockExplorerUrls: [],
+              }],
+            });
+          } else {
+            setError('Please switch to the Sepolia Testnet in MetaMask to proceed.');
+            setIsConnecting(false);
+            setStatus('error');
+            return;
+          }
         }
       }
 
-      const walletAddr = accounts[0];
-      setAddress(walletAddr);
+      // Step 3: Request nonce from backend (EIP-4361)
+      setConnectingWallet('Requesting nonce...');
+      const nonceData = await requestNonce(walletAddr, parseInt(process.env.REACT_APP_CHAIN_ID || '31337', 10));
+      const siweMessage = nonceData.message;
+
+      // Step 4: Sign the SIWE message with MetaMask
+      setConnectingWallet('Signing with MetaMask...');
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const signature = await signer.signMessage(siweMessage);
+
+      // Step 5: Verify signature with backend and get JWT
+      setConnectingWallet('Verifying signature...');
+      const verifyData = await verifySignature(siweMessage, signature);
+
+      // Store JWT token
+      if (verifyData.token) {
+        localStorage.setItem('dp_token', verifyData.token);
+        localStorage.setItem('dp_address', walletAddr);
+        localStorage.setItem('dp_expiresAt', verifyData.expiresAt);
+      }
+
       setStatus('connected');
-      setTimeout(() => onConnected(walletAddr), 1500);
+      setTimeout(() => onConnected(walletAddr), 1000);
     } catch (err) {
       if (err.code === 4001) {
         setError('Connection rejected. Please approve in MetaMask.');
@@ -112,7 +148,6 @@ export default function Login({ onConnected }) {
 
       <motion.div className="login-card" variants={cardVariants} initial="initial" animate="animate">
 
-        {/* Logo */}
         <motion.div className="login-logo" variants={fadeIn} initial="initial" animate="animate" style={{ flexDirection: 'column', alignItems: 'center', gap: 16, marginBottom: 32 }}>
           <motion.img 
             src="/logo.jpg" 
@@ -130,12 +165,11 @@ export default function Login({ onConnected }) {
 
         <AnimatePresence mode="wait">
 
-          {/* ── IDLE ── */}
           {status === 'idle' && (
             <motion.div key="idle" variants={fadeIn} initial="initial" animate="animate" exit={{ opacity: 0, y: -10 }}>
-              <div className="login-heading">Connect Wallet</div>
+              <div className="login-heading">Connect & Sign In</div>
               <div className="login-subheading">
-                Connect your wallet to securely use blockchain features
+                Authenticate with Ethereum (EIP-4361) to access your vault
               </div>
 
               <motion.div className="wallet-options" variants={staggerContainer} initial="initial" animate="animate">
@@ -146,13 +180,13 @@ export default function Login({ onConnected }) {
                     variants={cardVariants}
                     whileHover={{ y: -3, boxShadow: '0 12px 32px rgba(0,212,255,0.15)' }}
                     whileTap={{ scale: 0.98 }}
-                    onClick={() => w.id === 'metamask' ? connectMetaMask() : null}
+                    onClick={connectAndSignIn}
                   >
                     <span className="wallet-btn-icon">{w.icon}</span>
                     <div className="wallet-btn-info">
                       <div className="wallet-btn-name">
                         {w.name}
-                        {w.popular && <span className="popular-badge">Popular</span>}
+                        {w.popular && <span className="popular-badge">EIP-4361</span>}
                       </div>
                       <div className="wallet-btn-desc">{w.desc}</div>
                     </div>
@@ -171,14 +205,13 @@ export default function Login({ onConnected }) {
                   <span className="security-info-icon"><Lock size={16} /></span>
                   <span className="security-info-text">
                     <strong>Non-custodial</strong> — We never store your private keys.{' '}
-                    <strong>AES-256</strong> + <strong>Ethereum</strong> blockchain.
+                    <strong>EIP-4361 Sign-In</strong> + <strong>AES-256-GCM</strong> + <strong>Ethereum</strong> blockchain.
                   </span>
                 </div>
               </motion.div>
             </motion.div>
           )}
 
-          {/* ── CONNECTING ── */}
           {status === 'connecting' && (
             <motion.div key="connecting" variants={scalePop} initial="initial" animate="animate" className="connecting-state">
               <motion.div
@@ -187,11 +220,10 @@ export default function Login({ onConnected }) {
                 transition={{ duration: 0.75, repeat: Infinity, ease: 'linear' }}
               />
               <div className="connecting-name">{connectingWallet}</div>
-              <div className="connecting-desc">Check your wallet for connection request...</div>
+              <div className="connecting-desc">Check your wallet for signature request...</div>
             </motion.div>
           )}
 
-          {/* ── CONNECTED ── */}
           {status === 'connected' && (
             <motion.div key="connected" variants={scalePop} initial="initial" animate="animate" className="connected-state">
               <motion.div
@@ -201,7 +233,7 @@ export default function Login({ onConnected }) {
                 transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
               ><CheckCircle size={48} /></motion.div>
               <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-                <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-teal)', marginBottom: 8 }}>Connected!</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-teal)', marginBottom: 8 }}>Authenticated!</div>
                 <div className="connected-address">{address.slice(0, 6)}...{address.slice(-4)}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                   Redirecting to Dashboard...
@@ -210,10 +242,9 @@ export default function Login({ onConnected }) {
             </motion.div>
           )}
 
-          {/* ── ERROR ── */}
           {status === 'error' && (
             <motion.div key="error" variants={cardVariants} initial="initial" animate="animate">
-              <div className="login-heading">Connection Failed</div>
+              <div className="login-heading">Authentication Failed</div>
               <motion.div
                 initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
                 style={{

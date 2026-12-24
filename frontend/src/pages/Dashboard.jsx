@@ -18,6 +18,7 @@ export default function Dashboard({ walletAddress, refreshKey }) {
 
   const containerRef = useRef(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+  const fetchingRef = useRef(false);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -36,17 +37,15 @@ export default function Dashboard({ walletAddress, refreshKey }) {
   }, [dataReady]);
 
   const fetchData = useCallback(async () => {
+    if (fetchingRef.current) return;
+    fetchingRef.current = true;
     setDataReady(false);
     try {
-      console.log("Dashboard: Requesting stats for:", walletAddress.toLowerCase());
       const [filesRes, statsRes] = await Promise.all([
         getAllFiles(walletAddress),
         getStats(walletAddress),
       ]);
       
-      console.log("Dashboard API Response (Files):", filesRes);
-      console.log("Dashboard API Response (Stats):", statsRes);
-
       const filesData = filesRes.files || [];
       setFiles(filesData);
 
@@ -95,12 +94,13 @@ export default function Dashboard({ walletAddress, refreshKey }) {
     } catch (err) {
       console.error(err);
       // Keep loading to prevent showing zeroed stats on error
+    } finally {
+      fetchingRef.current = false;
     }
   }, [walletAddress, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { 
     if (walletAddress) {
-      console.log("Dashboard: Fetching for wallet:", walletAddress.toLowerCase());
       fetchData(); 
     }
   }, [fetchData, walletAddress, refreshKey]); // Add refreshKey to dependencies

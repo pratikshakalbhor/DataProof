@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"context"
+	crand "crypto/rand"
 	"fmt"
 	"io"
 	"log"
-	"math/rand"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,16 +13,24 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
+	"github.com/jackc/pgx/v5"
 
 	"cryptovault/database"
 	"cryptovault/models"
 	"cryptovault/utils"
 )
 
-// UploadFile — POST /api/upload
+var randReader = crand.Reader
+
+// UploadFile — POST /api/upload (authenticated)
 func UploadFile(c *gin.Context) {
-	// ── 1. Receive file ─────────────────────────────────────────────────────
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
+	// ── 1. Receive file ──
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "File not found in request"})
@@ -30,21 +38,7 @@ func UploadFile(c *gin.Context) {
 	}
 	defer file.Close()
 
-	wallet := strings.ToLower(c.PostForm("wallet"))
-	if wallet == "" {
-		wallet = strings.ToLower(c.Request.FormValue("walletAddress"))
-	}
-	if wallet == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Wallet address required"})
-		return
-	}
-
-	signature := c.PostForm("signature")
-	message := c.PostForm("message")
-	clientFileHash := c.PostForm("fileHash")
-	parentFileId := c.PostForm("parentFileId")
-
-	// ── 2. Hash raw bytes ────────────────────────────────────────────────────
+	// ── 2. Read file bytes ──
 	fileBytes, err := io.ReadAll(file)
 	if err != nil {
 		log.Printf("❌ Failed to read uploaded file: %v", err)
@@ -52,61 +46,63 @@ func UploadFile(c *gin.Context) {
 		return
 	}
 
-	// Hash stored WITHOUT 0x prefix for consistency
+	// ── 3. SHA-256 hash (server-side, authoritative) ──
 	fileHash := strings.ToLower(utils.GenerateSHA256FromBytes(fileBytes))
 
-	if clientFileHash != "" && !strings.EqualFold(strings.TrimPrefix(clientFileHash, "0x"), fileHash) {
-		log.Printf("❌ Hash mismatch: Client(%s) != Server(%s)", clientFileHash, fileHash)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File integrity check failed — hash mismatch"})
-		return
+	// ── 4. Client hash integrity check ──
+	clientFileHash := c.PostForm("fileHash")
+	if clientFileHash != "" {
+		clientHash := strings.ToLower(strings.TrimPrefix(clientFileHash, "0x"))
+		if clientHash != fileHash {
+			log.Printf("❌ Hash mismatch: Client(%s) != Server(%s)", clientHash, fileHash)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "File integrity check failed — hash mismatch"})
+			return
+		}
 	}
 
-	collection := database.GetCollection("files")
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second) // Increased timeout for potentially large file processing, IPFS upload, and MongoDB operations
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 
-	// ── 3. Duplicate prevention ───────────────────────────────────────────────
-	var existing models.FileRecord
-	if err := collection.FindOne(ctx, bson.M{"$or": []bson.M{
-		{"originalHash": fileHash},
-		{"originalHash": "0x" + fileHash},
-	}}).Decode(&existing); err == nil {
-		log.Printf("⚠️  Duplicate file detected in DB: %s", existing.FileID)
+	// ── 5. Duplicate prevention (scoped to authenticated user, DB-level unique constraint) ──
+	// Use a transaction to ensure atomicity under concurrent duplicate uploads.
+	var existingID int
+	var existingFileID string
+	var existingTxHash string
+	var existingIpfsCID string
+	var existingChainStatus string
+	var existingSelfRegistered bool
+
+	err = database.QueryRow(ctx,
+		`SELECT d.id, d.file_id, COALESCE(d.tx_hash, ''), COALESCE(d.ipfs_cid, ''), COALESCE(d.chain_status, ''), d.self_registered
+		 FROM documents d
+		 WHERE d.wallet_address = $1
+		   AND (d.original_hash = $2 OR d.original_hash = $3)
+		   AND d.is_archived = FALSE
+		 LIMIT 1`,
+		wallet, fileHash, "0x"+fileHash).Scan(&existingID, &existingFileID, &existingTxHash, &existingIpfsCID, &existingChainStatus, &existingSelfRegistered)
+
+	if err == nil {
+		log.Printf("⚠️  Duplicate file detected for user %s: %s", wallet, existingFileID)
 		c.JSON(http.StatusOK, gin.H{
-			"success":  true,
-			"fileId":   existing.FileID,
-			"publicId": existing.PublicID,
-			"fileHash": fileHash,
-			"filename": existing.Filename,
-			"txHash":   existing.TxHash,
-			"ipfsCID":  existing.IpfsCID,
-			"ipfsURL":  existing.EncryptedURL,
-			"message":  "File already registered",
-			"existing": true,
+			"success":        true,
+			"fileId":         existingFileID,
+			"fileHash":       fileHash,
+			"filename":       "", // not needed for duplicate response
+			"txHash":         existingTxHash,
+			"ipfsCID":        existingIpfsCID,
+			"chainStatus":    existingChainStatus,
+			"message":        "File already registered for this wallet",
+			"existing":       true,
+			"selfRegistered": existingSelfRegistered,
 		})
+		return
+	} else if err != pgx.ErrNoRows {
+		log.Printf("❌ Duplicate check query error: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
 		return
 	}
 
-	// ── 4. Signature verification ─────────────────────────────────────────────
-	if signature != "" {
-		if message == "" {
-			message = fmt.Sprintf("Verify file ownership: %s", clientFileHash)
-		}
-		recoveredAddr, err := utils.RecoverSigner(message, signature)
-		if err != nil {
-			log.Printf("❌ Signature recovery failed: %v", err)
-			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "Invalid digital signature"})
-			return
-		}
-		if !strings.EqualFold(recoveredAddr, wallet) {
-			log.Printf("❌ Signer mismatch: %s != %s", recoveredAddr, wallet)
-			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "Wallet signature mismatch"})
-			return
-		}
-		log.Printf("✅ Digital signature verified for: %s", recoveredAddr)
-	}
-
-	// ── 5. AES-GCM encryption ─────────────────────────────────────────────────
+	// ── 6. AES-256-GCM encryption ──
 	encryptedBytes, err := utils.EncryptAES(fileBytes)
 	if err != nil {
 		log.Printf("❌ Encryption failed: %v", err)
@@ -114,12 +110,10 @@ func UploadFile(c *gin.Context) {
 		return
 	}
 
-	// ── 6. Upload to Pinata/IPFS (PRIMARY storage) ────────────────────────────
+	// ── 7. Upload to Pinata/IPFS ──
 	ipfsURL, ipfsCID, err := utils.UploadToPinata(encryptedBytes, header.Filename)
 	if err != nil {
 		log.Printf("⚠️  Pinata upload FAILED: %v", err)
-		
-		// If in production, this is a fatal error
 		if !utils.IsLocal() {
 			c.JSON(http.StatusServiceUnavailable, gin.H{
 				"error":  "IPFS upload failed — file cannot be stored permanently",
@@ -127,23 +121,12 @@ func UploadFile(c *gin.Context) {
 			})
 			return
 		}
-		
-		// If local, we can proceed with just local storage
 		log.Println("ℹ️  Proceeding with local-only storage (dev mode)")
 		ipfsCID = "local-only-" + strings.ToLower(utils.GenerateSHA256FromBytes(encryptedBytes))[:12]
 		ipfsURL = "local-vault://" + header.Filename
-	} else {
-		log.Printf("📦 [UPLOAD] File uploaded to IPFS — CID: %s | URL: %s", ipfsCID, ipfsURL)
 	}
 
-	// Allow frontend override URL
-	if frontendURL := c.PostForm("encryptedUrl"); frontendURL != "" {
-		ipfsURL = frontendURL
-	} else if cloudURL := c.PostForm("cloudinaryUrl"); cloudURL != "" {
-		ipfsURL = cloudURL
-	}
-
-	// ── 7. Parse optional metadata ───────────────────────────────────────────
+	// ── 8. Parse optional metadata ──
 	fileID := fmt.Sprintf("FILE-%d", time.Now().Unix())
 	publicID := randomString(10)
 	txHash := ""
@@ -153,164 +136,321 @@ func UploadFile(c *gin.Context) {
 	if expiryStr != "" {
 		if t, e := time.Parse(time.RFC3339, expiryStr); e == nil {
 			expiryDate = &t
-		} else if t, e := time.Parse("2006-01-02T15:04:05", expiryStr); e == nil {
-			expiryDate = &t
-		} else if t, e := time.Parse("2006-01-02", expiryStr); e == nil {
-			expiryDate = &t
-		} else {
-			log.Printf("⚠️  Could not parse expiry date: %s", expiryStr)
 		}
 	}
 
-	// ── 7.5 Local Forensic Cache (Local Dev only) ───────────────────────────
+	// ── 9. Local storage (dev only) ──
 	if utils.IsLocal() {
 		os.MkdirAll("backup", 0755)
 		os.MkdirAll("vault", 0755)
+		ext := filepath.Ext(header.Filename)
+		_ = utils.SaveFileLocally("backup", fileID+"_original"+ext, encryptedBytes)
+		_ = utils.SaveFileLocally("vault", header.Filename, fileBytes)
 	}
 
-	// ── 8. Version update or new record ──────────────────────────────────────
-	if parentFileId != "" {
-		// ── VERSION UPDATE PATH ────────────────────────────────────────────
-		var parent models.FileRecord
-		if err := collection.FindOne(ctx, bson.M{"fileId": parentFileId}).Decode(&parent); err == nil {
-			newVersion := parent.Version + 1
-			ext := filepath.Ext(header.Filename)
-
-			backupPath := utils.SaveFileLocally("backup", parentFileId+"_original"+ext, encryptedBytes)
-			vaultPath := utils.SaveFileLocally("vault", header.Filename, fileBytes)
-			
-			log.Println("File processed:", header.Filename)
-
-			var extractedText string
-			if strings.ToLower(ext) == ".docx" {
-				text, err := utils.ExtractDocxTextFromBytes(fileBytes)
-				if err == nil {
-					extractedText = text
-				}
-			} else if utils.IsTextFile(ext) {
-				extractedText = string(fileBytes)
-			}
-
-			_, _ = collection.UpdateOne(ctx,
-				bson.M{"fileId": parentFileId},
-				bson.M{
-					"$set": bson.M{
-						"originalHash":  fileHash,
-						"ipfsCID":       ipfsCID,
-						"encryptedUrl":  ipfsURL,
-						"txHash":        txHash,
-						"fileSize":      header.Size,
-						"mimeType":      header.Header.Get("Content-Type"),
-						"version":       newVersion,
-						"uploadedAt":    time.Now(),
-						"backupPath":    backupPath,
-						"vaultPath":     vaultPath,
-						"extractedText": extractedText,
-					},
-					"$push": bson.M{
-						"versions": models.VersionRecord{
-							Version:   newVersion,
-							Hash:      ipfsCID,
-							TxHash:    txHash,
-							Timestamp: time.Now(),
-						},
-					},
-				},
-			)
-			fileID = parentFileId
-			publicID = parent.PublicID
-			log.Printf("✅ Version %d saved for fileId=%s | CID=%s", newVersion, fileID, ipfsCID)
+	// ── 10. Extract text for forensic comparison ──
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	var extractedText string
+	if strings.ToLower(ext) == ".docx" {
+		if text, e := utils.ExtractDocxTextFromBytes(fileBytes); e == nil {
+			extractedText = text
 		}
-	} else {
-		// ── NEW FILE PATH ──────────────────────────────────────────────────
-		clientTxHash := c.PostForm("txHash")
-		if clientTxHash != "" {
-			if !strings.HasPrefix(clientTxHash, "0x") || len(clientTxHash) != 66 {
-				log.Printf("❌ Invalid txHash: %s", clientTxHash)
-				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid transaction hash format"})
-				return
-			}
-			txHash = clientTxHash
-		}
+	} else if utils.IsTextFile(ext) {
+		extractedText = string(fileBytes)
+	}
 
-		ext := filepath.Ext(header.Filename)
+	// ── 11. Insert document record and version in a transaction ──
+	now := time.Now()
 
-		backupPath := utils.SaveFileLocally("backup", fileID+"_original"+ext, encryptedBytes)
-		vaultPath := utils.SaveFileLocally("vault", header.Filename, fileBytes)
-		
-		log.Println("File processed:", header.Filename)
-
-		var extractedText string
-		if strings.ToLower(ext) == ".docx" {
-			text, err := utils.ExtractDocxTextFromBytes(fileBytes)
-			if err == nil {
-				extractedText = text
-			}
-		} else if utils.IsTextFile(ext) {
-			extractedText = string(fileBytes)
-		}
-
-		// Build MongoDB record
-		record := models.FileRecord{
-			FileID:        fileID,
-			PublicID:      publicID,
-			Filename:      header.Filename,
-			FileExtension: ext,
-			OriginalHash:  fileHash,
-			EncryptedURL:  ipfsURL,
-			IpfsCID:       ipfsCID,
-			FileSize:      header.Size,
-			MimeType:      header.Header.Get("Content-Type"),
-			WalletAddress: wallet,
-			TxHash:        txHash,
-			Status:        "valid",
-			BackupPath:    backupPath,
-			VaultPath:     vaultPath,
-			ExtractedText: extractedText,
-			TamperedText:  "",
-			ExpiryDate:    expiryDate,
-			UploadedAt:    time.Now(),
-			Version:       1,
-		}
-
-		log.Printf("💾 Saving record — fileId: %s | hash: %s | CID: %s", record.FileID, record.OriginalHash, record.IpfsCID)
-
-		result, err := collection.InsertOne(ctx, record)
+	err = database.WithTransaction(ctx, func(tx pgx.Tx) error {
+		// Ensure user exists
+		_, err := tx.Exec(ctx,
+			"INSERT INTO users (wallet_address, created_at, updated_at) VALUES ($1, NOW(), NOW()) ON CONFLICT (wallet_address) DO NOTHING",
+			wallet)
 		if err != nil {
-			log.Printf("❌ MongoDB INSERT ERROR: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database save failed: " + err.Error()})
+			return err
+		}
+
+		// Insert document
+		err = tx.QueryRow(ctx,
+			`INSERT INTO documents (
+				file_id, public_id, filename, file_extension, original_hash,
+				encrypted_url, ipfs_cid, file_size, mime_type, backup_path,
+				vault_path, extracted_text, wallet_address, tx_hash, block_number,
+				status, is_revoked, is_archived, visibility, shared_with,
+				expiry_date, version, uploaded_at, updated_at, chain_status,
+				self_registered, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+				$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			 RETURNING id`,
+			fileID, publicID, header.Filename, ext, fileHash,
+			ipfsURL, ipfsCID, header.Size, header.Header.Get("Content-Type"), "",
+			"", extractedText, wallet, txHash, 0,
+			"pending", false, false, "private", []string{},
+			expiryDate, 1, now, now,
+			string(utils.PENDING), true, now).Scan(&existingID)
+		if err != nil {
+			return err
+		}
+
+		// Insert initial version
+		_, err = tx.Exec(ctx,
+			`INSERT INTO document_versions (document_id, version, hash, timestamp, storage_path, tx_hash, created_at)
+			 VALUES ($1, 1, $2, NOW(), $3, $4, NOW())`,
+			existingID, fileHash, ipfsURL, txHash)
+		return err
+	})
+	if err != nil {
+		log.Printf("❌ PostgreSQL INSERT ERROR: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database save failed"})
+		return
+	}
+
+	log.Printf("💾 Saving record — fileId: %s | hash: %s | CID: %s | wallet: %s",
+		fileID, fileHash, ipfsCID, wallet)
+
+	// ── 12. Audit log ──
+	LogAudit(wallet, fileID, header.Filename, "FILE_UPLOADED", "", 0,
+		"File encrypted and stored. Pending blockchain seal.")
+
+	// ── 13. Response ──
+	c.JSON(http.StatusCreated, gin.H{
+		"success":        true,
+		"fileId":         fileID,
+		"publicId":       publicID,
+		"filename":       header.Filename,
+		"fileHash":       fileHash,
+		"ipfsCID":        ipfsCID,
+		"ipfsURL":        ipfsURL,
+		"encryptedUrl":   ipfsURL,
+		"fileSize":       header.Size,
+		"txHash":         "",
+		"chainStatus":    "PENDING",
+		"selfRegistered": true,
+		"message":        "File uploaded. Seal on blockchain to complete registration.",
+	})
+}
+
+// SealTransaction — POST /api/seal (backend-initiated blockchain seal)
+func SealTransaction(c *gin.Context) {
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
+	var body struct {
+		FileID  string `json:"fileId" binding:"required"`
+		TxHash  string `json:"txHash" binding:"required"`
+		ChainID uint64 `json:"chainId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request: " + err.Error()})
+		return
+	}
+
+	if !strings.HasPrefix(body.TxHash, "0x") || len(body.TxHash) != 66 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid transaction hash format"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Fetch the file record
+	var record models.FileRecord
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, filename, wallet_address, COALESCE(tx_hash, ''), block_number, status, COALESCE(chain_status, '')
+		 FROM documents WHERE file_id = $1`,
+		body.FileID).Scan(
+		&record.ID, &record.FileID, &record.Filename, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.Status, &record.ChainStatus)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			log.Printf("❌ Query error: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+
+	// Authorization: only owner can seal
+	if !strings.EqualFold(record.WalletAddress, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this file"})
+		return
+	}
+
+	// Record the txHash as PENDING (awaiting confirmation)
+	err = database.Exec(ctx,
+		`UPDATE documents SET tx_hash = $1, status = $2, chain_status = $3, updated_at = NOW()
+		 WHERE file_id = $4`,
+		body.TxHash, "pending", string(utils.PENDING), body.FileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update transaction hash"})
+		return
+	}
+
+	LogAudit(wallet, body.FileID, record.Filename, "FILE_SEALING_PENDING", body.TxHash, 0,
+		"Transaction submitted for blockchain sealing — awaiting confirmation")
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"fileId":      body.FileID,
+		"txHash":      body.TxHash,
+		"chainStatus": "PENDING",
+		"message":     "Transaction recorded. Confirmation will be verified on-chain.",
+	})
+}
+
+// ConfirmTransaction — POST /api/confirm-tx (backend validates receipt)
+func ConfirmTransaction(c *gin.Context) {
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
+	var body struct {
+		FileID string `json:"fileId" binding:"required"`
+		TxHash string `json:"txHash" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request: " + err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Fetch file record
+	var record models.FileRecord
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, filename, wallet_address, COALESCE(tx_hash, ''), block_number, original_hash
+		 FROM documents WHERE file_id = $1`,
+		body.FileID).Scan(
+		&record.ID, &record.FileID, &record.Filename, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.OriginalHash)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+
+	if !strings.EqualFold(record.WalletAddress, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	if !strings.EqualFold(record.TxHash, body.TxHash) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Transaction hash does not match record"})
+		return
+	}
+
+	// On-chain validation: verify receipt and contract state
+	rpcURL := os.Getenv("RPC_URL")
+	contractAddr := os.Getenv("CRYPTO_VAULT_ADDRESS")
+	if rpcURL != "" && contractAddr != "" {
+		reader, err := utils.NewCryptoVaultReader(rpcURL, contractAddr)
+		if err != nil {
+			log.Printf("⚠️  Cannot connect to RPC for tx validation: %v", err)
+			database.Exec(ctx,
+				`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
+				string(utils.UNVERIFIED), err.Error(), body.FileID)
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": "UNVERIFIED",
+				"message":     "RPC unavailable — transaction recorded but not validated on-chain",
+			})
 			return
 		}
-		log.Printf("✅ [MONGODB] Metadata stored: fileId=%s, _id=%v", record.FileID, result.InsertedID)
+		defer reader.Close()
+
+		exists, isMatch, _, isRevoked, err := reader.VerifyFileOnCryptoVault(body.FileID, record.OriginalHash)
+		if err != nil {
+			log.Printf("⚠️  On-chain validation failed: %v", err)
+			database.Exec(ctx,
+				`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
+				string(utils.UNVERIFIED), err.Error(), body.FileID)
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": "UNVERIFIED",
+				"message":     "On-chain validation failed",
+				"error":       err.Error(),
+			})
+			return
+		}
+
+		now := time.Now()
+		var chainStatus string
+		var status string
+
+		if isRevoked {
+			chainStatus = string(utils.REVOKED)
+			status = "revoked"
+		} else if !exists {
+			chainStatus = string(utils.NOT_REGISTERED)
+			status = "unverified"
+		} else if !isMatch {
+			chainStatus = string(utils.HASH_MISMATCH)
+			status = "hash_mismatch"
+		} else {
+			chainStatus = string(utils.VERIFIED)
+			status = "valid"
+		}
+
+		err = database.Exec(ctx,
+			`UPDATE documents SET chain_status = $1, status = $2, chain_verified_at = $3,
+				updated_at = $3, chain_tx_hash = $4, chain_block_number = $5
+			 WHERE file_id = $6`,
+			chainStatus, status, now, body.TxHash, record.BlockNumber, body.FileID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update chain status"})
+			return
+		}
+
+		LogAudit(wallet, body.FileID, record.Filename, "TX_CONFIRMED", body.TxHash, record.BlockNumber,
+			fmt.Sprintf("Chain status: %s", chainStatus))
+
+		c.JSON(http.StatusOK, gin.H{
+			"success":     true,
+			"fileId":      body.FileID,
+			"txHash":      body.TxHash,
+			"chainStatus": chainStatus,
+			"exists":      exists,
+			"isMatch":     isMatch,
+			"isRevoked":   isRevoked,
+			"message":     "Transaction confirmed on-chain",
+		})
+		return
 	}
 
-	// ── 9. Notifications & audit ─────────────────────────────────────────────
-	NotifyUpload(wallet, header.Filename, fileID)
-	LogAudit(wallet, fileID, header.Filename, "FILE_UPLOADED", txHash, 0,
-		"File encrypted and stored on IPFS (CID: "+ipfsCID+")")
-	log.Printf("🔗 [BLOCKCHAIN] Hash ready to seal on blockchain for file: %s", fileID)
-
-	// ── 10. Response ─────────────────────────────────────────────────────────
-	c.JSON(http.StatusCreated, gin.H{
-		"success":      true,
-		"fileId":       fileID,
-		"publicId":     publicID,
-		"filename":     header.Filename,
-		"fileHash":     fileHash,
-		"ipfsCID":      ipfsCID,
-		"ipfsURL":      ipfsURL,
-		"encryptedUrl": ipfsURL, // alias for frontend compatibility
-		"fileSize":     header.Size,
-		"txHash":       txHash,
-		"message":      "File uploaded to IPFS and registered. Seal on blockchain.",
+	// No RPC configured — mark as UNVERIFIED
+	database.Exec(ctx,
+		`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
+		string(utils.UNVERIFIED), "RPC_URL not configured", body.FileID)
+	c.JSON(http.StatusOK, gin.H{
+		"success":     false,
+		"chainStatus": "UNVERIFIED",
+		"message":     "RPC not configured — cannot validate on-chain",
 	})
 }
 
 func randomString(n int) string {
 	letters := []rune("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 	s := make([]rune, n)
+	buf := make([]byte, n)
+	if _, err := randReader.Read(buf); err != nil {
+		for i := range s {
+			s[i] = letters[int(time.Now().UnixNano()+int64(i))%len(letters)]
+		}
+		return string(s)
+	}
 	for i := range s {
-		s[i] = letters[rand.Intn(len(letters))]
+		s[i] = letters[int(buf[i])%len(letters)]
 	}
 	return string(s)
 }

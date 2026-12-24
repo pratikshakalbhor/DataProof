@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -7,9 +7,7 @@ import {
   ExternalLink, Link
 } from 'lucide-react';
 import ForensicModal from '../components/ForensicModal';
-
-const API_URL = (process.env.REACT_APP_API_URL || 'http://localhost:5000').replace(/\/api\/?$/, '');
-const API = `${API_URL}/api`;
+import { apiClient } from '../utils/api';
 
 const cardV = {
   initial: { opacity: 0, y: 20 },
@@ -36,42 +34,63 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
   const [search,     setSearch]     = useState('');
   const [selected,   setSelected]   = useState(null);
   const [forensicFile, setForensicFile] = useState(null);
+  const [uploadFileId, setUploadFileId] = useState(null);
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploading,  setUploading]  = useState(false);
 
   /* ── Fetch files ── */
-  const fetchFiles = useCallback(async (isInitial = false, signal = null) => {
+  const requestIdRef = useRef(0);
+  const hasLoadedRef = useRef(false);
+
+  // Axios signals cancellations with code ERR_CANCELED / name Canceled (or AbortError).
+  // Those are intentional (unmount / StrictMode remount / supersede) and must not be logged.
+  const isCancellation = (e) =>
+    e?.code === 'ERR_CANCELED'
+    || e?.name === 'Canceled'
+    || e?.name === 'AbortError'
+    || e?.message === 'canceled'
+    || e?.message === 'AbortError';
+
+  const fetchFiles = useCallback(async (signal = null) => {
     if (!walletAddress) {
       setFiles([]);
       setLoading(false);
       return;
     }
 
-    try {
-      if (isInitial || files.length === 0) setLoading(true);
-      
-      const res = await fetch(`${API}/files?wallet=${walletAddress}`, { signal });
-      if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+    const rid = ++requestIdRef.current;
+    if (!hasLoadedRef.current) setLoading(true);
 
-      const data = await res.json();
+    try {
+      const res = await apiClient.get(`/files?wallet=${walletAddress}`, { signal });
+      if (rid !== requestIdRef.current) return; // superseded by a newer request
+      if (res.status >= 400) throw new Error(`HTTP Error: ${res.status}`);
+
+      const data = res.data;
       const normalizedFiles = (data.files || []).map(f => ({
         ...f,
         status: f.status || 'pending'
       }));
-      
-      setFiles(normalizedFiles);
-    } catch (e) {
-      if (e.name !== 'AbortError') {
-        console.error("RecoveryHub Fetch Error:", e.message);
-      }
-    } finally {
-      if (isInitial || files.length === 0) setLoading(false);
-    }
-  }, [walletAddress, files.length]);
 
-  useEffect(() => { 
+      setFiles(normalizedFiles);
+      hasLoadedRef.current = true;
+    } catch (e) {
+      if (isCancellation(e)) return; // intentional cancellation — not an error
+      if (rid !== requestIdRef.current) return;
+      console.error('RecoveryHub Fetch Error:', e.message);
+    } finally {
+      if (rid === requestIdRef.current) {
+        hasLoadedRef.current = true;
+        setLoading(false);
+      }
+    }
+  }, [walletAddress]);
+
+  useEffect(() => {
     const controller = new AbortController();
-    fetchFiles(true, controller.signal); 
+    fetchFiles(controller.signal);
     return () => controller.abort();
-  }, [walletAddress, fetchFiles]);
+  }, [fetchFiles]);
 
   /* ── Download / Restore ── */
   const handleRestore = async (file) => {
@@ -85,6 +104,28 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
       onNotify?.('❌ Restore failed: ' + e.message, 'error');
     } finally {
       setRecovering('');
+    }
+  };
+
+  /* ── Upload Modified File for Comparison ── */
+  const handleUploadModified = async (file, selectedFile) => {
+    if (!selectedFile) return;
+    setUploadFileId(file.fileId);
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      await apiClient.post(`/file/forensic-compare/${encodeURIComponent(file.fileId)}`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setUploadFile(null);
+      setUploadFileId(null);
+      onNotify?.('Modified file uploaded — forensic comparison generated.', 'success');
+      fetchFiles();
+    } catch (e) {
+      onNotify?.('❌ Upload failed: ' + e.message, 'error');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -310,6 +351,37 @@ export default function RecoveryHub({ walletAddress, onNotify }) {
                               : 'Restore'}
                           </button>
                         )}
+                        {!file.tamperedAvailable && !file.tampered_path && (
+                          <button
+                            style={{
+                              ...S.btnRestore,
+                              background: 'rgba(245,158,11,0.15)',
+                              border: '1px solid rgba(245,158,11,0.4)',
+                              color: '#f59e0b',
+                            }}
+                            disabled={uploading && uploadFileId === file.fileId}
+                            onClick={e => {
+                              e.stopPropagation();
+                              setUploadFileId(file.fileId);
+                              const input = document.getElementById('modified-file-input');
+                              if (input) input.click();
+                            }}>
+                            <Microscope size={14} style={{ marginRight: 4 }} />
+                            Upload Modified
+                          </button>
+                        )}
+                        <input
+                          id="modified-file-input"
+                          type="file"
+                          style={{ display: 'none' }}
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              const targetFile = files.find(fl => fl.fileId === uploadFileId);
+                              if (targetFile) handleUploadModified(targetFile, f);
+                            }
+                          }}
+                        />
                       </div>
 
                     {/* Expand arrow */}

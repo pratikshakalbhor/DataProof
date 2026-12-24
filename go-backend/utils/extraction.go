@@ -65,5 +65,3 @@ func ExtractPDFTextFromBytes(data []byte) string {
 
 	return result
 }
-
-

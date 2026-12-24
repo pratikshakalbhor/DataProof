@@ -7,68 +7,160 @@ import (
 	"os"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var DB *mongo.Database
+var Pool *pgxpool.Pool
 
-func ConnectDB() (*mongo.Client, error) {
-	// Environment Variable Connection:
-	// os.Getenv("MONGO_URI") reads the connection string from the OS environment at runtime.
-	// File: database/db.go
-	// Security Benefit: Protects the MongoDB username/password from being leaked in version control.
-	// It allows switching between local and cloud databases without code changes.
-	mongoURI := os.Getenv("MONGO_URI")
-	if mongoURI == "" {
-		mongoURI = os.Getenv("MONGODB_URI") // Fallback
+// ConnectDB establishes a connection pool to PostgreSQL using DATABASE_URL from env.
+func ConnectDB() (*pgxpool.Pool, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		// Build from individual components
+		host := os.Getenv("DB_HOST")
+		if host == "" {
+			host = "localhost"
+		}
+		port := os.Getenv("DB_PORT")
+		if port == "" {
+			port = "5432"
+		}
+		user := os.Getenv("DB_USER")
+		if user == "" {
+			user = "postgres"
+		}
+		password := os.Getenv("DB_PASSWORD")
+		if password == "" {
+			password = "postgres"
+		}
+		dbname := os.Getenv("DB_NAME")
+		if dbname == "" {
+			dbname = "cryptovault"
+		}
+		sslmode := os.Getenv("DB_SSLMODE")
+		if sslmode == "" {
+			sslmode = "disable"
+		}
+		databaseURL = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",
+			user, password, host, port, dbname, sslmode)
 	}
 
-	if mongoURI == "" {
-		return nil, fmt.Errorf("❌ MONGO_URI environment variable is not set. Please set it in Render dashboard > Environment")
+	if databaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL environment variable is not set")
 	}
-	log.Printf("🔗 Connecting to MongoDB...")
+
+	log.Printf("🔗 Connecting to PostgreSQL...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	clientOptions := options.Client().
-		ApplyURI(mongoURI).
-		SetConnectTimeout(60 * time.Second).
-		SetSocketTimeout(60 * time.Second).
-		SetServerSelectionTimeout(60 * time.Second)
-
-	client, err := mongo.Connect(ctx, clientOptions)
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse DATABASE_URL: %w", err)
 	}
 
-	// Connection test karo
-	pingCtx, pingCancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// Connection pool tuning
+	poolConfig.MaxConns = 25
+	poolConfig.MinConns = 2
+	poolConfig.MaxConnLifetime = time.Hour
+	poolConfig.MaxConnIdleTime = 30 * time.Minute
+	poolConfig.HealthCheckPeriod = time.Minute
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create connection pool: %w", err)
+	}
+
+	pingCtx, pingCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer pingCancel()
 
-	err = client.Ping(pingCtx, nil)
-	if err != nil {
-		return nil, err
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
-	DB = client.Database("cryptovault")
+	Pool = pool
 
-	// ── Create Indexes ──
-	col := DB.Collection("files")
-	col.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{bson.E{Key: "fileId", Value: 1}},
-		Options: options.Index().SetUnique(true).SetSparse(true),
-	})
-	col.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{bson.E{Key: "walletAddress", Value: 1}},
-	})
-
-	log.Println("✅ MongoDB Connected & Indexes verified!")
-	return client, nil
+	log.Println("✅ PostgreSQL connected & pool ready!")
+	return pool, nil
 }
 
-func GetCollection(name string) *mongo.Collection {
-	return DB.Collection(name)
+// ClosePool closes the connection pool.
+func ClosePool() {
+	if Pool != nil {
+		Pool.Close()
+		log.Println("✅ PostgreSQL pool closed")
+	}
+}
+
+// EnsureConnected returns an error if the pool is not initialized.
+func EnsureConnected() error {
+	if Pool == nil {
+		return fmt.Errorf("database not connected — call ConnectDB first")
+	}
+	return nil
+}
+
+// IsPostgresAvailable checks if PostgreSQL is reachable.
+func IsPostgresAvailable() bool {
+	if Pool == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return Pool.Ping(ctx) == nil
+}
+
+// Exec executes a SQL command without returning rows.
+func Exec(ctx context.Context, sql string, arguments ...interface{}) error {
+	if err := EnsureConnected(); err != nil {
+		return err
+	}
+	_, err := Pool.Exec(ctx, sql, arguments...)
+	return err
+}
+
+// QueryRow executes a query that returns at most one row.
+func QueryRow(ctx context.Context, sql string, arguments ...interface{}) pgx.Row {
+	if err := EnsureConnected(); err != nil {
+		return nil
+	}
+	return Pool.QueryRow(ctx, sql, arguments...)
+}
+
+// Query executes a query returning rows.
+func Query(ctx context.Context, sql string, arguments ...interface{}) (pgx.Rows, error) {
+	if err := EnsureConnected(); err != nil {
+		return nil, err
+	}
+	return Pool.Query(ctx, sql, arguments...)
+}
+
+// BeginTx starts a database transaction.
+func BeginTx(ctx context.Context) (pgx.Tx, error) {
+	if err := EnsureConnected(); err != nil {
+		return nil, err
+	}
+	return Pool.Begin(ctx)
+}
+
+// WithTransaction executes a function within a database transaction.
+// The function receives a pgx.Tx and should return nil on success.
+// On error, the transaction is rolled back.
+func WithTransaction(ctx context.Context, fn func(pgx.Tx) error) error {
+	tx, err := BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	if err := fn(tx); err != nil {
+		if rbErr := tx.Rollback(ctx); rbErr != nil {
+			return fmt.Errorf("transaction failed: %v; rollback failed: %w", err, rbErr)
+		}
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
 }

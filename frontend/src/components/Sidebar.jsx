@@ -8,6 +8,7 @@ import {
   User,
   LogOut,
   RotateCcw,
+  Layers,
 } from 'lucide-react';
 
 const NAV_GROUPS = [
@@ -24,6 +25,7 @@ const NAV_GROUPS = [
     items: [
       { path: '/verify',         label: 'Verify Integrity', icon: ShieldCheck },
       { path: '/recovery',       label: 'Recovery Hub',    icon: RotateCcw },
+      { path: '/batch',          label: 'Batch Registration', icon: Layers },
     ]
   },
   {

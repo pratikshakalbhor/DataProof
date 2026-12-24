@@ -117,7 +117,7 @@ func FetchFromIPFS(cid string) ([]byte, error) {
 
 	// Build candidate gateways list (removing duplicates while preserving order)
 	candidateGateways := []string{configGateway}
-	
+
 	// Standard public fallback gateways
 	fallbacks := []string{
 		"https://ipfs.io",
@@ -136,7 +136,7 @@ func FetchFromIPFS(cid string) ([]byte, error) {
 	for _, gw := range candidateGateways {
 		gwURL := getGatewayURL(gw, cid)
 		fmt.Printf("[IPFS] Trying to fetch CID %s from gateway: %s\n", cid, gw)
-		
+
 		client := &http.Client{Timeout: 20 * time.Second} // Shorter timeout per gateway so we fallback quickly
 		resp, err := client.Get(gwURL)
 		if err != nil {
@@ -144,7 +144,7 @@ func FetchFromIPFS(cid string) ([]byte, error) {
 			fmt.Printf("[IPFS] ⚠️ Failed for %s: %v\n", gw, err)
 			continue
 		}
-		
+
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
 			lastErr = fmt.Errorf("gateway %s returned status %d", gw, resp.StatusCode)

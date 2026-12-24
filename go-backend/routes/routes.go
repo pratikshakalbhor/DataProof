@@ -1,56 +1,96 @@
 package routes
 
 import (
+	"cryptovault/auth"
 	"cryptovault/handlers"
+	"cryptovault/middleware"
 
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterRoutes(r *gin.Engine) {
+// RegisterRoutes registers all API routes with authentication and authorization.
+func RegisterRoutes(r *gin.Engine, sm *auth.SessionManager) {
 	api := r.Group("/api")
+
+	// ──────────────────────────────────────────────
+	// PUBLIC ROUTES (no authentication required)
+	// ──────────────────────────────────────────────
+	api.GET("/public/verify/:id", handlers.PublicVerify)
+
+	// ──────────────────────────────────────────────
+	// AUTHENTICATION ROUTES
+	// ──────────────────────────────────────────────
+	authGroup := api.Group("/auth")
 	{
-		// ── Upload & Verify ──
-		api.POST("/upload", handlers.UploadFile)
-		api.POST("/verify", handlers.VerifyFile)
+		authGroup.POST("/nonce", handlers.AuthNonce)
+		authGroup.POST("/verify", handlers.AuthVerify)
+		authGroup.POST("/logout", handlers.AuthLogout)
+		authGroup.GET("/session", middleware.AuthMiddleware(sm), handlers.AuthSession)
+	}
 
-		// ── Stats & Dashboard ──
-		api.GET("/stats", handlers.GetStats)
-		api.GET("/dashboard", handlers.GetStats)
+	// ──────────────────────────────────────────────
+	// AUTHENTICATED ROUTES (JWT required)
+	// ──────────────────────────────────────────────
+	secured := api.Group("")
+	secured.Use(middleware.AuthMiddleware(sm))
+	secured.Use(middleware.RequireWallet())
+	{
+		// Upload & Verify
+		secured.POST("/upload", handlers.UploadFile)
+		secured.POST("/verify", handlers.VerifyFile)
+		secured.POST("/verify-hash", handlers.VerifyByHash)
 
-		// ── Notifications ──
-		api.GET("/notifications", handlers.GetNotifications)
-		api.PUT("/notifications/read", handlers.MarkNotificationsRead)
-		api.POST("/notifications", handlers.CreateNotificationAPI)
+		// Blockchain seal/confirm
+		secured.POST("/seal", handlers.SealTransaction)
+		secured.POST("/confirm-tx", handlers.ConfirmTransaction)
 
-		// ── Files — SPECIFIC routes AADHI ──
-		api.GET("/files", handlers.GetAllFiles)
-		api.GET("/files/trash/all", handlers.GetTrashFiles)
-		api.GET("/files/archive/all", handlers.GetArchivedFiles)
+		// Stats & Dashboard
+		secured.GET("/stats", handlers.GetStats)
+		secured.GET("/dashboard", handlers.GetStats)
 
-		// ── Files — PARAMETERIZED routes NANTAR ──
-		api.GET("/files/:id", handlers.GetFileByID)
-		api.GET("/files/:id/download", handlers.DownloadOriginal)
-		api.GET("/files/:id/versions", handlers.GetFileVersions)
-		api.GET("/files/:id/certificate", handlers.DownloadCertificate)
-		api.PUT("/files/:id/revoke", handlers.RevokeFile)
-		api.PUT("/files/:id/visibility", handlers.UpdateVisibility)
-		api.PUT("/files/:id/archive", handlers.ArchiveFile)
-		api.PATCH("/files/:id/tx", handlers.UpdateTxHash)
-		api.DELETE("/files/:id", handlers.TrashFile)
-		api.POST("/files/:id/untrash", handlers.RestoreFromTrash)
-		api.POST("/files/:id/restore-archive", handlers.RestoreFromArchive)
-		api.DELETE("/files/:id/permanent", handlers.PermanentDeleteFile)
+		// Notifications
+		secured.GET("/notifications", handlers.GetNotifications)
+		secured.PUT("/notifications/read", handlers.MarkNotificationsRead)
+		secured.POST("/notifications", handlers.CreateNotificationAPI)
 
-		// ── Restore ──
-		api.POST("/restore/:fileId", handlers.ForensicRestore)
+		// Files — owner-scoped
+		secured.GET("/files", handlers.GetAllFiles)
+		secured.GET("/files/trash/all", handlers.GetTrashFiles)
+		secured.GET("/files/archive/all", handlers.GetArchivedFiles)
 
-		// ── Forensic ──
-		api.GET("/file/forensic-compare/:fileId", handlers.ForensicCompare)
-		api.POST("/file/forensic-compare/:fileId", handlers.ForensicCompareWithUpload)
+		// Files — parameterized with resource ownership check
+		secured.GET("/files/:id", middleware.ResourceOwner("file"), handlers.GetFileByID)
+		secured.GET("/files/:id/download", middleware.ResourceOwner("file"), handlers.DownloadOriginal)
+		secured.GET("/files/:id/download-modified", middleware.ResourceOwner("file"), handlers.DownloadModified)
+		secured.GET("/files/:id/versions", middleware.ResourceOwner("file"), handlers.GetFileVersions)
+		secured.GET("/files/:id/certificate", middleware.ResourceOwner("file"), handlers.DownloadCertificate)
+		secured.PUT("/files/:id/revoke", middleware.ResourceOwner("file"), handlers.RevokeFile)
+		secured.PUT("/files/:id/visibility", middleware.ResourceOwner("file"), handlers.UpdateVisibility)
+		secured.PUT("/files/:id/archive", middleware.ResourceOwner("file"), handlers.ArchiveFile)
+		secured.PATCH("/files/:id/tx", middleware.ResourceOwner("file"), handlers.UpdateTxHash)
+		secured.DELETE("/files/:id", middleware.ResourceOwner("file"), handlers.TrashFile)
+		secured.POST("/files/:id/untrash", middleware.ResourceOwner("file"), handlers.RestoreFromTrash)
+		secured.POST("/files/:id/restore-archive", middleware.ResourceOwner("file"), handlers.RestoreFromArchive)
+		secured.DELETE("/files/:id/permanent", middleware.ResourceOwner("file"), handlers.PermanentDeleteFile)
 
-		// ── Public ──
-		api.GET("/public/verify/:id", handlers.PublicVerify)
-		api.GET("/tamper-logs", handlers.GetTamperLogs)
-		api.GET("/audit-logs", handlers.GetAuditLogs)
+		// Restore
+		secured.POST("/restore/:fileId", middleware.ResourceOwner("file"), handlers.ForensicRestore)
+
+		// Forensic
+		secured.GET("/file/forensic-compare/:fileId", middleware.ResourceOwner("file"), handlers.ForensicCompare)
+		secured.POST("/file/forensic-compare/:fileId", middleware.ResourceOwner("file"), handlers.ForensicCompareWithUpload)
+
+		// Merkle batch registration & verification (issuer-only)
+		secured.POST("/batches/prepare", handlers.PrepareBatch)
+		secured.POST("/batches/confirm-tx", handlers.ConfirmBatchTx)
+		secured.GET("/batches", handlers.ListBatches)
+		secured.GET("/batches/:batchId", handlers.GetBatch)
+		secured.GET("/batches/verify/:batchId/:docHash", handlers.VerifyBatchMembership)
+		secured.POST("/batches/:batchId/revoke", handlers.RevokeBatch)
+		secured.POST("/batches/:batchId/certificates/:docHash/revoke", handlers.RevokeBatchCertificate)
+
+		// Public logs (read-only, no sensitive data)
+		secured.GET("/tamper-logs", handlers.GetTamperLogs)
+		secured.GET("/audit-logs", handlers.GetAuditLogs)
 	}
 }

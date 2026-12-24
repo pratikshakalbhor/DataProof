@@ -8,18 +8,24 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Upload from './pages/Upload';
 import Verify from './pages/Verify';
+import PrivateVerify from './pages/PrivateVerify';
 import MyFiles from './pages/MyFiles';
 import BlockchainLog from './pages/BlockchainLog';
 import FileDetails from './pages/FileDetails';
 import Profile from './pages/Profile';
 import PublicVerify from './pages/PublicVerify';
-import RecoveryHub from './pages/RecoveryHub'; 
+import RecoveryHub from './pages/RecoveryHub';
+import BatchRegistration from './pages/BatchRegistration';
 
 // Components
 import Sidebar from './components/Sidebar';
 import Topbar from './components/Topbar';
 
-// Create a context for refresh functionality outside of App component
+import {
+  clearSession,
+  logoutAPI,
+} from './utils/api';
+
 const RefreshContext = React.createContext({ refreshKey: 0, triggerRefresh: () => {} });
 const useRefreshContext = () => React.useContext(RefreshContext);
 
@@ -43,7 +49,7 @@ function AppLayout({ walletAddress, onLogout }) {
   const title = usePageTitle();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { refreshKey, triggerRefresh } = useRefreshContext(); // Use context for refresh
+  const { refreshKey, triggerRefresh } = useRefreshContext();
 
   return (
     <div className={`app-container${mobileOpen ? ' mobile-sidebar-open' : ''}`}>
@@ -65,12 +71,14 @@ function AppLayout({ walletAddress, onLogout }) {
                 else navigate(path);
               }} onRefresh={triggerRefresh} />} />
               <Route path="/verify" element={<Verify walletAddress={walletAddress} onNotify={() => {}} onRefresh={triggerRefresh} />} />
+<Route path="/private-verify" element={<PrivateVerify walletAddress={walletAddress} onNotify={() => {}} />} />
               <Route path="/my-files" element={<MyFiles walletAddress={walletAddress} refreshKey={refreshKey} onRefresh={triggerRefresh} />} />
               <Route path="/archive" element={<Navigate to="/dashboard" replace />} />
               <Route path="/blockchain-log" element={<BlockchainLog walletAddress={walletAddress} />} />
               <Route path="/files/:id" element={<FileDetails walletAddress={walletAddress} />} />
               <Route path="/profile" element={<Profile walletAddress={walletAddress} onLogout={onLogout} />} />
               {RecoveryHub ? <Route path="/recovery" element={<RecoveryHub walletAddress={walletAddress} onNotify={() => {}} />} /> : null}
+<Route path="/batch" element={<BatchRegistration walletAddress={walletAddress} onNotify={() => {}} />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </div>
@@ -81,25 +89,63 @@ function AppLayout({ walletAddress, onLogout }) {
 }
 
 export default function App() {
-  const [walletAddress, setWalletAddress] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshKey, setRefreshKey] = useState(0); // State to trigger refreshes
+const [walletAddress, setWalletAddress] = useState(null);
+const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const location = useLocation();
 
   const triggerRefresh = () => setRefreshKey(prev => prev + 1);
 
-  const isPublicRoute = location.pathname.startsWith('/verify-public/');
+const isPublicRoute = location.pathname.startsWith('/verify-public/');
+
+  // ── Helper: logout ──
+  const handleLogout = async () => {
+    const t = localStorage.getItem('dp_token');
+    if (t) {
+      try {
+        await logoutAPI(t);
+      } catch (e) {
+        // Ignore logout errors
+      }
+    }
+    clearSession();
+    setWalletAddress(null);
+  };
+
+  // ── Handle session expired from API interceptor ──
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      clearSession();
+      setWalletAddress(null);
+    };
+
+    window.addEventListener('dp:session-expired', handleSessionExpired);
+    return () => {
+      window.removeEventListener('dp:session-expired', handleSessionExpired);
+    };
+  }, []);
 
   useEffect(() => {
-    // Always start with a clean state on fresh startup/page load
-    localStorage.removeItem('walletAddress');
-    setWalletAddress(null);
+    // Check for existing session on startup
+    const savedToken = localStorage.getItem('dp_token');
+    const savedAddress = localStorage.getItem('dp_address');
+    const savedExpiresAt = localStorage.getItem('dp_expiresAt');
+
+    if (savedToken && savedAddress && savedExpiresAt) {
+      const expiresAt = new Date(savedExpiresAt);
+      if (expiresAt > new Date()) {
+        setWalletAddress(savedAddress);
+      } else {
+        // Session expired
+        clearSession();
+      }
+    }
     setLoading(false);
 
     if (window.ethereum) {
       const handleAccounts = (accs) => {
         if (accs.length === 0) {
-          localStorage.removeItem('walletAddress');
+          clearSession();
           setWalletAddress(null);
         } else {
           setWalletAddress(accs[0]);
@@ -122,11 +168,6 @@ export default function App() {
     localStorage.setItem('walletAddress', addr);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('walletAddress');
-    setWalletAddress(null);
-  };
-
   if (loading) {
     return <div className="loading-screen">Initializing Forensic Vault...</div>;
   }
@@ -134,9 +175,6 @@ export default function App() {
   return (
     <>
       <Toaster position="top-right" toastOptions={{
-        // Custom styling for toasts
-        // This ensures toasts look good with the dark theme
-        // and are easily readable.
         style: { background: '#1e293b', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
       }} />
       

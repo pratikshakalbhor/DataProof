@@ -5,193 +5,289 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/jackc/pgx/v5"
 
 	"cryptovault/database"
 	"cryptovault/models"
 	"cryptovault/utils"
 )
 
+// GetAllFiles — GET /api/files (authenticated, returns only caller's files)
 func GetAllFiles(c *gin.Context) {
-	wallet := strings.ToLower(c.Query("wallet"))
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
 	isBlockchain := c.Query("blockchain") == "true"
+	includeArchived := c.Query("includeArchived") == "true"
 
-	log.Printf("wallet param: %s", wallet)
-
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Filter for owner and non-archived files
-	filter := bson.M{
-		"isArchived": false,
-	}
+	query := `
+		SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
+			COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
+			COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
+			visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
+			updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
+			COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
+			chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
+			self_registered, created_at
+		FROM documents
+		WHERE wallet_address = $1`
+	args := []interface{}{wallet}
+	argIdx := 2
 
-	if wallet != "" {
-		filter["walletAddress"] = wallet
+	if !includeArchived {
+		query += fmt.Sprintf(" AND is_archived = $%d", argIdx)
+		args = append(args, false)
+		argIdx++
 	}
 
 	if isBlockchain {
-		filter["txHash"] = bson.M{"$ne": ""}
+		query += " AND tx_hash != '' AND tx_hash IS NOT NULL"
 	}
 
-	log.Printf("filter: %+v", filter)
+	query += " ORDER BY uploaded_at DESC"
 
-	// Sort by uploadedAt descending
-	opts := options.Find().SetSort(bson.D{bson.E{Key: "uploadedAt", Value: -1}})
-	
-	cursor, err := col.Find(ctx, filter, opts)
-	log.Printf("cursor error: %v", err)
-	
+	rows, err := database.Query(ctx, query, args...)
 	if err != nil {
-		log.Printf("❌ MongoDB Find failed: %v", err)
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"files":   []models.FileRecord{},
-			"count":   0,
-		})
+		log.Printf("❌ PostgreSQL Find failed: %v", err)
+		c.JSON(http.StatusOK, gin.H{"success": true, "files": []models.FileRecord{}, "count": 0})
 		return
 	}
-	defer cursor.Close(ctx)
+	defer rows.Close()
 
 	var files []models.FileRecord
-	err = cursor.All(ctx, &files)
-	log.Printf("decode error: %v", err)
-
-	if err != nil {
-		log.Printf("❌ Failed to decode files: %v", err)
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"files":   []models.FileRecord{},
-			"count":   0,
-		})
-		return
+	for rows.Next() {
+		var f models.FileRecord
+		var sharedWith []string
+		if err := rows.Scan(
+			&f.ID, &f.FileID, &f.PublicID, &f.Filename, &f.FileExtension, &f.OriginalHash,
+			&f.EncryptedURL, &f.IpfsCID, &f.FileSize, &f.MimeType, &f.BackupPath, &f.VaultPath,
+			&f.TamperedPath, &f.TamperedCID, &f.ExtractedText, &f.TamperedText, &f.WalletAddress,
+			&f.TxHash, &f.BlockNumber, &f.Status, &f.IsRevoked, &f.IsArchived, &f.ArchivedAt,
+			&f.Visibility, &sharedWith, &f.ExpiryDate, &f.Version, &f.UploadedAt, &f.VerifiedAt,
+			&f.UpdatedAt, &f.ChainStatus, &f.ChainOwner, &f.ChainSigner, &f.ChainTimestamp,
+			&f.ChainIPFSCID, &f.ChainBlockNumber, &f.ChainBlockHash, &f.ChainTxHash,
+			&f.ChainVerifiedAt, &f.ChainError, &f.IsIssuerCert, &f.IssuerAddress, &f.IssuerName,
+			&f.SelfRegistered, &f.CreatedAt,
+		); err != nil {
+			log.Printf("❌ Failed to scan file row: %v", err)
+			continue
+		}
+		f.SharedWith = sharedWith
+		files = append(files, f)
 	}
 
 	if files == nil {
 		files = []models.FileRecord{}
 	}
 
-	log.Printf("files found: %d", len(files))
+	// Strip sensitive fields from response (wallet address already known to caller)
+	for i := range files {
+		files[i].WalletAddress = ""
+	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"files":   files,
-		"count":   len(files),
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "files": files, "count": len(files)})
 }
 
+// GetFileByID — GET /api/files/:id (authenticated, owner or public)
 func GetFileByID(c *gin.Context) {
 	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	var record models.FileRecord
-	err := collection.FindOne(ctx, bson.M{"fileId": fileID}).Decode(&record)
+	var sharedWith []string
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
+			COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
+			COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
+			visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
+			updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
+			COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
+			chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
+			self_registered, created_at
+		 FROM documents WHERE file_id = $1`,
+		fileID).Scan(
+		&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
+		&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
+		&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
+		&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
+		&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
+		&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
+		&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
+		&record.SelfRegistered, &record.CreatedAt)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File nahi mila"})
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+	record.SharedWith = sharedWith
+
+	// Authorization: owner or public document
+	if !strings.EqualFold(record.WalletAddress, wallet) && record.Visibility != "public" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"success": true, "file": record})
 }
 
+// RevokeFile — PUT /api/files/:id/revoke (authenticated, owner only)
 func RevokeFile(c *gin.Context) {
 	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	var record models.FileRecord
-	err := collection.FindOne(ctx, bson.M{"fileId": fileID}).Decode(&record)
+	err := database.QueryRow(ctx,
+		`SELECT id, file_id, filename, wallet_address, COALESCE(tx_hash, ''), block_number, is_revoked
+		 FROM documents WHERE file_id = $1`,
+		fileID).Scan(&record.ID, &record.FileID, &record.Filename, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.IsRevoked)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File nahi mila"})
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+
+	if !strings.EqualFold(record.WalletAddress, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
 		return
 	}
 
 	if record.IsRevoked {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Already revoked aahe"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Already revoked"})
 		return
 	}
 
-	collection.UpdateOne(ctx,
-		bson.M{"fileId": fileID},
-		bson.M{"$set": bson.M{"isRevoked": true, "status": "ARCHIVED", "isArchived": true}},
-	)
+	now := time.Now()
+	err = database.Exec(ctx,
+		`UPDATE documents SET is_revoked = TRUE, status = $1, is_archived = TRUE,
+			archived_at = $2, updated_at = $2 WHERE file_id = $3`,
+		"revoked", now, fileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Revoke failed"})
+		return
+	}
 
-	// Forensic Audit
-	LogAudit(strings.ToLower(record.WalletAddress), fileID, record.Filename, "FILE_ARCHIVED", record.TxHash, record.BlockNumber, "User manually revoked and archived the forensic asset.")
+	LogAudit(wallet, fileID, record.Filename, "FILE_REVOKED", record.TxHash, record.BlockNumber,
+		"Owner revoked document")
+	NotifyRevoked(wallet, record.Filename, fileID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": fileID + " archived and revoked successfully",
+		"message": fileID + " revoked successfully",
 	})
 }
 
+// GetFileVersions — GET /api/files/:id/versions (authenticated, owner or public)
 func GetFileVersions(c *gin.Context) {
 	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var record models.FileRecord
-	err := collection.FindOne(ctx, bson.M{"fileId": fileID}).Decode(&record)
+	// First verify ownership/access
+	var walletAddr string
+	var visibility string
+	err := database.QueryRow(ctx,
+		`SELECT wallet_address, visibility FROM documents WHERE file_id = $1`,
+		fileID).Scan(&walletAddr, &visibility)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File nahi mila"})
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
 		return
+	}
+
+	if !strings.EqualFold(walletAddr, wallet) && visibility != "public" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	// Fetch versions
+	rows, err := database.Query(ctx,
+		`SELECT id, document_id, version, hash, timestamp, storage_path, tx_hash, created_at
+		 FROM document_versions WHERE document_id = (SELECT id FROM documents WHERE file_id = $1)
+		 ORDER BY version`,
+		fileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch versions"})
+		return
+	}
+	defer rows.Close()
+
+	var versions []models.DocumentVersion
+	for rows.Next() {
+		var v models.DocumentVersion
+		if err := rows.Scan(&v.ID, &v.DocumentID, &v.Version, &v.Hash, &v.Timestamp,
+			&v.StoragePath, &v.TxHash, &v.CreatedAt); err != nil {
+			continue
+		}
+		versions = append(versions, v)
+	}
+
+	if versions == nil {
+		versions = []models.DocumentVersion{}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":  true,
 		"fileId":   fileID,
-		"versions": record.Versions,
-		"total":    len(record.Versions),
+		"versions": versions,
+		"total":    len(versions),
 	})
 }
 
+// GetStats — GET /api/stats (authenticated, caller's stats only)
 func GetStats(c *gin.Context) {
-	wallet := strings.ToLower(c.Query("wallet"))
-	collection := database.GetCollection("files")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	baseFilter := bson.M{"isArchived": false}
-	if wallet != "" {
-		baseFilter["walletAddress"] = wallet
-	}
+	var total, secure, tampered, archived, pending int64
 
-	total, _ := collection.CountDocuments(ctx, baseFilter)
-
-	// SECURE
-	secureFilter := bson.M{"status": bson.M{"$in": []string{"SECURE", "valid"}}, "isArchived": false}
-	if wallet != "" {
-		secureFilter["walletAddress"] = wallet
-	}
-	secure, _ := collection.CountDocuments(ctx, secureFilter)
-
-	// TAMPERED
-	tamperedFilter := bson.M{"status": "TAMPERED", "isArchived": false}
-	if wallet != "" {
-		tamperedFilter["walletAddress"] = wallet
-	}
-	tampered, _ := collection.CountDocuments(ctx, tamperedFilter)
-
-	// ARCHIVED
-	archivedFilter := bson.M{"isArchived": true}
-	if wallet != "" {
-		archivedFilter["walletAddress"] = wallet
-	}
-	archived, _ := collection.CountDocuments(ctx, archivedFilter)
+	database.QueryRow(ctx, `SELECT COUNT(*) FROM documents WHERE wallet_address = $1`, wallet).Scan(&total)
+	database.QueryRow(ctx, `SELECT COUNT(*) FROM documents WHERE wallet_address = $1 AND status IN ('valid','SECURE')`, wallet).Scan(&secure)
+	database.QueryRow(ctx, `SELECT COUNT(*) FROM documents WHERE wallet_address = $1 AND status = 'tampered'`, wallet).Scan(&tampered)
+	database.QueryRow(ctx, `SELECT COUNT(*) FROM documents WHERE wallet_address = $1 AND is_archived = TRUE`, wallet).Scan(&archived)
+	database.QueryRow(ctx, `SELECT COUNT(*) FROM documents WHERE wallet_address = $1 AND status = 'pending'`, wallet).Scan(&pending)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -200,13 +296,19 @@ func GetStats(c *gin.Context) {
 			"secure":   secure,
 			"tampered": tampered,
 			"archived": archived,
+			"pending":  pending,
 		},
 	})
 }
 
-// UpdateVisibility — file visibility change karo
+// UpdateVisibility — PUT /api/files/:id/visibility (authenticated, owner only)
 func UpdateVisibility(c *gin.Context) {
 	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
 	var body struct {
 		Visibility string   `json:"visibility"`
@@ -222,18 +324,21 @@ func UpdateVisibility(c *gin.Context) {
 		return
 	}
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	update := bson.M{
-		"$set": bson.M{
-			"visibility": body.Visibility,
-			"sharedWith": body.SharedWith,
-		},
+	var exists bool
+	err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM documents WHERE file_id = $1 AND wallet_address = $2)`,
+		fileID, wallet).Scan(&exists)
+	if err != nil || !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "File not found or access denied"})
+		return
 	}
 
-	_, err := collection.UpdateOne(ctx, bson.M{"fileId": fileID}, update)
+	now := time.Now()
+	err = database.Exec(ctx,
+		`UPDATE documents SET visibility = $1, shared_with = $2, updated_at = $3 WHERE file_id = $4`,
+		body.Visibility, body.SharedWith, now, fileID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Update failed"})
 		return
@@ -247,9 +352,15 @@ func UpdateVisibility(c *gin.Context) {
 	})
 }
 
-// UpdateTxHash — Blockchain confirmation nantar txHash update kara
+// UpdateTxHash — PATCH /api/files/:id/tx (authenticated, owner only)
 func UpdateTxHash(c *gin.Context) {
 	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
 	var body struct {
 		TxHash      string `json:"txHash"`
 		BlockNumber uint64 `json:"blockNumber"`
@@ -259,108 +370,137 @@ func UpdateTxHash(c *gin.Context) {
 		return
 	}
 
-	// 🛡️ TX HASH VALIDATION
-	if !strings.HasPrefix(body.TxHash, "0x") || len(body.TxHash) != 66 {
+	if body.TxHash != "" && (!strings.HasPrefix(body.TxHash, "0x") || len(body.TxHash) != 66) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid transaction hash format"})
 		return
 	}
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Fetch record to get wallet for notification
-	var record models.FileRecord
-	collection.FindOne(ctx, bson.M{"fileId": fileID}).Decode(&record)
-
-	update := bson.M{
-		"$set": bson.M{
-			"txHash": body.TxHash,
-			"status": "valid",
-		},
-	}
-
-	res, err := collection.UpdateOne(ctx, bson.M{"fileId": fileID}, update)
-	if err != nil || res.MatchedCount == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+	var exists bool
+	err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM documents WHERE file_id = $1 AND wallet_address = $2)`,
+		fileID, wallet).Scan(&exists)
+	if err != nil || !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "File not found or access denied"})
 		return
 	}
 
-	// Notification — upload success
-	go CreateNotification(
-		strings.ToLower(record.WalletAddress),
-		"File uploaded & sealed on blockchain ✅: "+record.Filename,
-		"success",
-		fileID,
-	)
+	now := time.Now()
+	if body.TxHash != "" {
+		err = database.Exec(ctx,
+			`UPDATE documents SET tx_hash = $1, block_number = $2, status = $3,
+				chain_status = $4, updated_at = $5 WHERE file_id = $6`,
+			body.TxHash, body.BlockNumber, "pending", string(utils.PENDING), now, fileID)
+	} else {
+		err = database.Exec(ctx,
+			`UPDATE documents SET block_number = $1, updated_at = $2 WHERE file_id = $3`,
+			body.BlockNumber, now, fileID)
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Update failed"})
+		return
+	}
 
-	log.Printf("✅ Updated txHash for file %s: %s", fileID, body.TxHash)
+	LogAudit(wallet, fileID, "", "TX_HASH_UPDATED", body.TxHash, body.BlockNumber,
+		"Transaction hash recorded — pending on-chain confirmation")
+
 	c.JSON(http.StatusOK, gin.H{"success": true, "txHash": body.TxHash})
 }
 
-// ─────────────────────────────────────────
-// Trash & Restore Features
-// ─────────────────────────────────────────
-
-// ── ARCHIVE FILE (Rename of Trash) ───────────────────────────
+// ArchiveFile — PUT /api/files/:id/archive (authenticated, owner only)
 func ArchiveFile(c *gin.Context) {
-	fileId := c.Param("id")
+	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var body struct {
-		Wallet string `json:"wallet"`
+	var walletAddr string
+	err := database.QueryRow(ctx, `SELECT wallet_address FROM documents WHERE file_id = $1`,
+		fileID).Scan(&walletAddr)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
 	}
-	_ = c.ShouldBindJSON(&body)
-	wallet := strings.ToLower(body.Wallet)
+
+	if !strings.EqualFold(walletAddr, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
+		return
+	}
 
 	now := time.Now()
-	var record models.FileRecord
-	col.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record)
-
-	if wallet == "" {
-		wallet = record.WalletAddress
+	err = database.Exec(ctx,
+		`UPDATE documents SET is_archived = TRUE, archived_at = $1, status = $2, updated_at = $1 WHERE file_id = $3`,
+		now, "ARCHIVED", fileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Archive failed"})
+		return
 	}
 
-	col.UpdateOne(ctx,
-		bson.M{"fileId": fileId},
-		bson.M{"$set": bson.M{
-			"isArchived": true,
-			"archivedAt": now,
-			"status":     "ARCHIVED",
-			"updatedAt":  now,
-		}},
-	)
+	LogAudit(wallet, fileID, "", "FILE_ARCHIVED", "", 0, "File moved to archive")
 
-	LogAudit(wallet, fileId, record.Filename, "FILE_ARCHIVED", record.TxHash, record.BlockNumber, "File moved to secure archives.")
-
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "File moved to archives"})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "File moved to archive"})
 }
 
-// ── GET ARCHIVED FILES ────────────────────────────
+// GetArchivedFiles — GET /api/files/archive/all (authenticated, caller's archives)
 func GetArchivedFiles(c *gin.Context) {
-	wallet := c.Query("wallet")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	filter := bson.M{"isArchived": true}
-	if wallet != "" {
-		filter["walletAddress"] = strings.ToLower(wallet)
-	}
-
-	cursor, err := col.Find(ctx, filter)
+	rows, err := database.Query(ctx,
+		`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
+			COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+			COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
+			COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
+			visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
+			updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
+			COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
+			chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
+			self_registered, created_at
+		 FROM documents WHERE wallet_address = $1 AND is_archived = TRUE ORDER BY uploaded_at DESC`,
+		wallet)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": true, "files": []interface{}{}})
 		return
 	}
-	defer cursor.Close(ctx)
+	defer rows.Close()
 
 	var files []models.FileRecord
-	cursor.All(ctx, &files)
+	for rows.Next() {
+		var f models.FileRecord
+		var sharedWith []string
+		if err := rows.Scan(
+			&f.ID, &f.FileID, &f.PublicID, &f.Filename, &f.FileExtension, &f.OriginalHash,
+			&f.EncryptedURL, &f.IpfsCID, &f.FileSize, &f.MimeType, &f.BackupPath, &f.VaultPath,
+			&f.TamperedPath, &f.TamperedCID, &f.ExtractedText, &f.TamperedText, &f.WalletAddress,
+			&f.TxHash, &f.BlockNumber, &f.Status, &f.IsRevoked, &f.IsArchived, &f.ArchivedAt,
+			&f.Visibility, &sharedWith, &f.ExpiryDate, &f.Version, &f.UploadedAt, &f.VerifiedAt,
+			&f.UpdatedAt, &f.ChainStatus, &f.ChainOwner, &f.ChainSigner, &f.ChainTimestamp,
+			&f.ChainIPFSCID, &f.ChainBlockNumber, &f.ChainBlockHash, &f.ChainTxHash,
+			&f.ChainVerifiedAt, &f.ChainError, &f.IsIssuerCert, &f.IssuerAddress, &f.IssuerName,
+			&f.SelfRegistered, &f.CreatedAt,
+		); err != nil {
+			continue
+		}
+		f.SharedWith = sharedWith
+		files = append(files, f)
+	}
+
 	if files == nil {
 		files = []models.FileRecord{}
 	}
@@ -368,203 +508,330 @@ func GetArchivedFiles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "files": files})
 }
 
-// ── RESTORE FROM ARCHIVE ─────────────────────────
+// RestoreFromArchive — PUT /api/files/:id/restore-archive (authenticated, owner only)
 func RestoreFromArchive(c *gin.Context) {
-	fileId := c.Param("id")
+	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var body struct {
-		Wallet string `json:"wallet"`
+	var walletAddr string
+	var filename string
+	err := database.QueryRow(ctx,
+		`SELECT wallet_address, filename FROM documents WHERE file_id = $1`,
+		fileID).Scan(&walletAddr, &filename)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
 	}
-	_ = c.ShouldBindJSON(&body)
-	wallet := strings.ToLower(body.Wallet)
+
+	if !strings.EqualFold(walletAddr, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
+		return
+	}
 
 	now := time.Now()
-	var record models.FileRecord
-	col.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record)
-
-	if wallet == "" {
-		wallet = record.WalletAddress
+	err = database.Exec(ctx,
+		`UPDATE documents SET is_archived = FALSE, archived_at = NULL, status = $1, updated_at = $2 WHERE file_id = $3`,
+		"SECURE", now, fileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Restore failed"})
+		return
 	}
 
-	col.UpdateOne(ctx,
-		bson.M{"fileId": fileId},
-		bson.M{"$set": bson.M{
-			"isArchived": false,
-			"archivedAt": nil,
-			"status":     "SECURE",
-			"updatedAt":  now,
-		}},
-	)
+	LogAudit(wallet, fileID, filename, "FILE_RESTORED", "", 0, "File restored from archive")
+	NotifyRestored(wallet, filename, fileID)
 
-	LogAudit(wallet, fileId, record.Filename, "FILE_RESTORED", record.TxHash, record.BlockNumber, "File restored from archives to active vault.")
-
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "File restored from archives"})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "File restored from archive"})
 }
 
-// ── PERMANENT DELETE ───────────────────────────
+// PermanentDeleteFile — DELETE /api/files/:id/permanent (authenticated, owner only)
 func PermanentDeleteFile(c *gin.Context) {
-	fileId := c.Param("id")
+	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+	if wallet == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
-	col := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	col.DeleteOne(ctx, bson.M{"fileId": fileId})
+	var walletAddr string
+	var filename string
+	var txHash string
+	err := database.QueryRow(ctx,
+		`SELECT wallet_address, filename, COALESCE(tx_hash, '') FROM documents WHERE file_id = $1`,
+		fileID).Scan(&walletAddr, &filename, &txHash)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+
+	if !strings.EqualFold(walletAddr, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
+		return
+	}
+
+	err = database.Exec(ctx, `DELETE FROM documents WHERE file_id = $1`, fileID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Delete failed"})
+		return
+	}
+
+	LogAudit(wallet, fileID, filename, "FILE_PERMANENT_DELETED", txHash, 0,
+		"File permanently deleted by owner")
 
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "File permanently deleted"})
 }
 
-// ── PUBLIC VERIFY ──────────────────────────────
+// PublicVerify — GET /api/public/verify/:id (no auth — minimal info only)
 func PublicVerify(c *gin.Context) {
 	fileId := c.Param("id")
 
-	collection := database.GetCollection("files")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var record models.FileRecord
-	err := collection.FindOne(ctx, bson.M{"fileId": fileId}).Decode(&record)
+	var record struct {
+		FileID       string
+		Filename     string
+		Status       string
+		OriginalHash string
+		TxHash       string
+		UploadedAt   time.Time
+		ChainStatus  string
+		IsRevoked    bool
+	}
+	err := database.QueryRow(ctx,
+		`SELECT file_id, filename, status, original_hash, COALESCE(tx_hash, ''), uploaded_at,
+			COALESCE(chain_status, ''), is_revoked FROM documents WHERE file_id = $1`,
+		fileId).Scan(
+		&record.FileID, &record.Filename, &record.Status, &record.OriginalHash,
+		&record.TxHash, &record.UploadedAt, &record.ChainStatus, &record.IsRevoked)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Verify link invalid or expired"})
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Verify link invalid or expired"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
 		return
 	}
 
-	wallet := record.WalletAddress
-	if len(wallet) > 12 {
-		wallet = wallet[:8] + "..." + wallet[len(wallet)-4:]
-	}
-
-	c.JSON(http.StatusOK, gin.H{
+	// Only expose minimal verification info — no wallet, no IPFS CID, no internal paths
+	resp := gin.H{
 		"fileId":     record.FileID,
 		"fileName":   record.Filename,
 		"status":     record.Status,
 		"hash":       record.OriginalHash,
 		"txHash":     record.TxHash,
 		"uploadedAt": record.UploadedAt,
-		"wallet":     wallet,
 		"network":    "Ethereum Sepolia Testnet",
+	}
+
+	if record.ChainStatus != "" {
+		resp["chainStatus"] = record.ChainStatus
+	}
+	if record.IsRevoked {
+		resp["revoked"] = true
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// DownloadOriginal — GET /api/files/:id/download (authenticated, owner or public)
+func DownloadOriginal(c *gin.Context) {
+	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var record struct {
+		Filename      string
+		IpfsCID       string
+		VaultPath     string
+		BackupPath    string
+		WalletAddress string
+		MimeType      string
+	}
+	err := database.QueryRow(ctx,
+		`SELECT filename, COALESCE(ipfs_cid, ''), vault_path, backup_path, wallet_address, COALESCE(mime_type, '')
+		 FROM documents WHERE file_id = $1`,
+		fileID).Scan(&record.Filename, &record.IpfsCID, &record.VaultPath,
+		&record.BackupPath, &record.WalletAddress, &record.MimeType)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found", "fileId": fileID})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
+
+	// Authorization: owner or public document
+	var visibility string
+	database.QueryRow(ctx, `SELECT visibility FROM documents WHERE file_id = $1`, fileID).Scan(&visibility)
+
+	if !strings.EqualFold(record.WalletAddress, wallet) && visibility != "public" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
+		return
+	}
+
+	filename := record.Filename
+	if filename == "" {
+		filename = fileID + ".bin"
+	}
+
+	// 1. Try IPFS first
+	if record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only") {
+		data, err := utils.FetchFromIPFS(record.IpfsCID)
+		if err == nil && len(data) > 0 {
+			c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+			c.Header("Content-Type", "application/octet-stream")
+			c.Data(http.StatusOK, "application/octet-stream", data)
+			return
+		}
+	}
+
+	// 2. Local fallback (dev only)
+	if utils.IsLocal() {
+		if record.VaultPath != "" {
+			if data, err := utils.ReadFileLocally(record.VaultPath); err == nil {
+				c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+				c.Data(http.StatusOK, "application/octet-stream", data)
+				return
+			}
+		}
+		backupPaths := []string{
+			record.BackupPath,
+			filepath.Join("backup", fileID+"_original"+filepath.Ext(filename)),
+		}
+		for _, p := range backupPaths {
+			if p == "" {
+				continue
+			}
+			if data, err := utils.ReadFileLocally(p); err == nil {
+				decrypted, err := utils.DecryptAES(data)
+				if err == nil {
+					c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+					c.Data(http.StatusOK, "application/octet-stream", decrypted)
+					return
+				}
+			}
+		}
+	}
+
+	c.JSON(http.StatusNotFound, gin.H{
+		"error":  "File not available",
+		"fileId": fileID,
 	})
 }
 
-// ── DOWNLOAD ORIGINAL ───────────────────────────
-func DownloadOriginal(c *gin.Context) {
-    fileId := c.Param("id")
-    fmt.Printf("[Download] fileId: %s\n", fileId)
+// DownloadModified — GET /api/files/:id/download-modified
+// Downloads the tampered/modified document associated with the original.
+func DownloadModified(c *gin.Context) {
+	fileID := c.Param("id")
+	wallet := walletAddressFromContext(c)
 
-    col := database.GetCollection("files")
-    ctx, cancel := context.WithTimeout(
-        context.Background(), 30*time.Second)
-    defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
-    var record models.FileRecord
-    if err := col.FindOne(ctx,
-        bson.M{"fileId": fileId}).Decode(&record); err != nil {
-        c.JSON(http.StatusNotFound,
-            gin.H{"error": "File not found", "fileId": fileId})
-        return
-    }
+	var record struct {
+		Filename      string
+		FileExtension string
+		TamperedPath  string
+		TamperedCID   string
+		WalletAddress string
+		MimeType      string
+	}
+	err := database.QueryRow(ctx,
+		`SELECT filename, COALESCE(file_extension, ''), COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''),
+			wallet_address, COALESCE(mime_type, '')
+		 FROM documents WHERE file_id = $1`,
+		fileID).Scan(&record.Filename, &record.FileExtension, &record.TamperedPath,
+		&record.TamperedCID, &record.WalletAddress, &record.MimeType)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "File not found", "fileId": fileID})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		}
+		return
+	}
 
-    filename := record.Filename
-    if filename == "" {
-        filename = fileId + ".bin"
-    }
+	if record.TamperedPath == "" && record.TamperedCID == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No modified document available for this file", "fileId": fileID})
+		return
+	}
 
-    // 1. Try IPFS first (works in both local and production)
-    if record.IpfsCID != "" && !strings.HasPrefix(record.IpfsCID, "local-only") {
-        fmt.Printf("[Download] Fetching from IPFS CID: %s\n", record.IpfsCID)
-        data, err := utils.FetchFromIPFS(record.IpfsCID)
-        if err == nil && len(data) > 0 {
-            fmt.Printf("[Download] ✅ Serving %d bytes from IPFS\n", len(data))
-            c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-            c.Header("Content-Type", "application/octet-stream")
-            c.Header("Access-Control-Allow-Origin", "*")
-            c.Data(http.StatusOK, "application/octet-stream", data)
-            return
-        }
-        fmt.Printf("[Download] ⚠️ IPFS fetch failed: %v\n", err)
-    }
+	// Authorization: owner only
+	if !strings.EqualFold(record.WalletAddress, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this document"})
+		return
+	}
 
-    // 2. Fallback: local storage (dev mode only)
-    if utils.IsLocal() {
-        if record.VaultPath != "" {
-            if data, err := utils.ReadFileLocally(record.VaultPath); err == nil {
-                fmt.Printf("[Download] ✅ Serving from local vault: %s\n", record.VaultPath)
-                c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-                c.Data(http.StatusOK, "application/octet-stream", data)
-                return
-            }
-        }
-        
-        // Try local backup
-        backupPaths := []string{
-            record.BackupPath,
-            filepath.Join("backup", fileId+"_original"+filepath.Ext(filename)),
-        }
-        for _, p := range backupPaths {
-            if p == "" { continue }
-            if data, err := utils.ReadFileLocally(p); err == nil {
-                decrypted, err := utils.DecryptAES(data)
-                if err == nil {
-                    fmt.Printf("[Download] ✅ Serving decrypted from local backup: %s\n", p)
-                    c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-                    c.Data(http.StatusOK, "application/octet-stream", decrypted)
-                    return
-                }
-            }
-        }
-    }
+	filename := record.Filename
+	if filename == "" {
+		filename = fileID + "_modified" + record.FileExtension
+	}
+	if record.FileExtension != "" && !strings.HasSuffix(filename, record.FileExtension) {
+		filename = filename + record.FileExtension
+	}
 
-    fmt.Printf("[Download] ❌ not found: %s\n", fileId)
-    c.JSON(http.StatusNotFound, gin.H{
-        "error":  "File not available — IPFS fetch failed",
-        "fileId": fileId,
-    })
-}
+	mimeType := record.MimeType
+	if mimeType == "" {
+		mimeType = detectMime(filename)
+	}
 
-func sanitizeFilename(name string) string {
-	name = strings.ReplaceAll(name, " ", "_")
-	var b strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
-			(r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
-			b.WriteRune(r)
+	// 1. Try local tampered path (dev mode)
+	if record.TamperedPath != "" {
+		data, err := os.ReadFile(record.TamperedPath)
+		if err == nil && len(data) > 0 {
+			c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+			c.Header("Content-Type", mimeType)
+			c.Header("Access-Control-Expose-Headers", "Content-Disposition")
+			c.Data(http.StatusOK, mimeType, data)
+			return
 		}
 	}
-	return b.String()
-}
 
-// ✅ MIME type helper function
-func getMimeType(filename string) string {
-	ext := strings.ToLower(filepath.Ext(filename))
-	switch ext {
-	case ".docx":
-		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".doc":
-		return "application/msword"
-	case ".pdf":
-		return "application/pdf"
-	case ".xlsx":
-		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	case ".pptx":
-		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".txt":
-		return "text/plain"
-	case ".zip":
-		return "application/zip"
-	default:
-		return "application/octet-stream"
+	// 2. Try IPFS tampered CID
+	if record.TamperedCID != "" {
+		data, err := utils.FetchFromIPFS(record.TamperedCID)
+		if err == nil && len(data) > 0 {
+			// IPFS stores encrypted tampered file; decrypt it
+			decrypted, decErr := utils.DecryptAES(data)
+			if decErr == nil {
+				data = decrypted
+			}
+			c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+			c.Header("Content-Type", mimeType)
+			c.Header("Access-Control-Expose-Headers", "Content-Disposition")
+			c.Data(http.StatusOK, mimeType, data)
+			return
+		}
 	}
+
+	c.JSON(http.StatusNotFound, gin.H{
+		"error":  "Modified document not available",
+		"fileId": fileID,
+	})
 }
 
-// ✅ Trash Aliases for Compatibility
+// Trash aliases
 func GetTrashFiles(c *gin.Context) {
 	GetArchivedFiles(c)
 }

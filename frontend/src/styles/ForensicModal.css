@@ -170,6 +170,16 @@
 .forensic-tab:hover { color: var(--text, #e2e8f0); background: rgba(255,255,255,0.05); }
 .forensic-tab.active { background: rgba(0,212,255,0.1); color: #00d4ff; }
 
+/* Action buttons (Retry / Close) — visually distinct from content tabs */
+.forensic-tab.forensic-action {
+  border-left: 1px solid rgba(148,163,184,0.25);
+  border-radius: 20px 0 0 20px;
+  margin-left: 4px;
+  padding-left: 16px;
+}
+.forensic-tab.forensic-action:last-of-type { border-radius: 0 20px 20px 0; margin-left: 0; border-left: none; padding-left: 13px; }
+.forensic-tab.forensic-action:disabled { opacity: 0.45; cursor: not-allowed; }
+
 /* ── Close button ────────────────────────────────────────── */
 .forensic-close {
   background: transparent;

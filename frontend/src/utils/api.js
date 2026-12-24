@@ -1,24 +1,61 @@
 // ─────────────────────────────────────────
-// api.js — Go Backend API calls
+// api.js — Go Backend API calls with Auth
 // Base URL: http://localhost:5000
 // ─────────────────────────────────────────
 import axios from 'axios';
 
 const BASE_URL = (process.env.REACT_APP_API_URL || "http://localhost:5000").replace(/\/api\/?$/, '');
+const API_URL = BASE_URL + '/api';
 
-// ── Binary Download Helper — URL.createObjectURL ──
-export const downloadBlob = (blob, filename) => {
-  const url = window.URL.createObjectURL(new Blob([blob]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  
-  // Cleanup
-  link.parentNode.removeChild(link);
-  window.URL.revokeObjectURL(url);
+const TOKEN_KEY = 'dp_token';
+const ADDRESS_KEY = 'dp_address';
+const EXPIRES_AT_KEY = 'dp_expiresAt';
+
+// ── Session helpers ──
+export const getStoredToken = () => localStorage.getItem(TOKEN_KEY);
+export const getStoredAddress = () => localStorage.getItem(ADDRESS_KEY);
+export const getStoredExpiresAt = () => localStorage.getItem(EXPIRES_AT_KEY);
+
+export const isSessionValid = () => {
+  const token = getStoredToken();
+  const expiresAt = getStoredExpiresAt();
+  if (!token || !expiresAt) return false;
+  return new Date(expiresAt) > new Date();
 };
+
+export const clearSession = () => {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(ADDRESS_KEY);
+  localStorage.removeItem(EXPIRES_AT_KEY);
+};
+
+// ── Authenticated API client ──
+const apiClient = axios.create({
+  baseURL: API_URL,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+// Request interceptor: attach Bearer token to every request
+apiClient.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+}, (error) => Promise.reject(error));
+
+// Response interceptor: handle 401 Unauthorized
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      clearSession();
+      // Dispatch a custom event so App.jsx can redirect to login
+      window.dispatchEvent(new CustomEvent('dp:session-expired'));
+    }
+    return Promise.reject(error);
+  }
+);
 
 // ─────────────────────────────────────────
 // 1. UPLOAD FILE
@@ -32,7 +69,9 @@ export const uploadFile = async (file, wallet, expiry, parentId, note, fileHash)
   if (note) formData.append("versionNote", note);
   if (fileHash) formData.append("fileHash", fileHash);
 
-  const res = await axios.post(`${BASE_URL}/api/upload`, formData);
+  const res = await apiClient.post(`/upload`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return res.data;
 };
 
@@ -45,7 +84,9 @@ export const verifyFile = async (file, fileId, wallet) => {
   if (fileId) formData.append("fileId", fileId);
   if (wallet) formData.append("wallet", wallet.toLowerCase());
 
-  const res = await axios.post(`${BASE_URL}/api/verify`, formData);
+  const res = await apiClient.post(`/verify`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return res.data;
 };
 
@@ -57,18 +98,18 @@ export const getAllFiles = async (walletAddress, isBlockchain = false) => {
   const wallet = walletAddress.toLowerCase();
   let query = `?wallet=${wallet}`;
   if (isBlockchain) query += "&blockchain=true";
-  
-  const res = await axios.get(`${BASE_URL}/api/files${query}`);
+
+  const res = await apiClient.get(`/files${query}`);
   return res.data;
 };
 
 export const getFileById = async (fileId) => {
-  const res = await axios.get(`${BASE_URL}/api/files/${fileId}`);
+  const res = await apiClient.get(`/files/${fileId}`);
   return res.data;
 };
 
 export const getFileVersions = async (fileId) => {
-  const res = await axios.get(`${BASE_URL}/api/files/${fileId}/versions`);
+  const res = await apiClient.get(`/files/${fileId}/versions`);
   return res.data;
 };
 
@@ -76,19 +117,19 @@ export const getFileVersions = async (fileId) => {
 // 4. ARCHIVE & RESTORE
 // ─────────────────────────────────────────
 export const archiveFile = async (fileId, wallet) => {
-  const res = await axios.put(`${BASE_URL}/api/files/${fileId}/archive`, { wallet: wallet?.toLowerCase() });
+  const res = await apiClient.put(`/files/${fileId}/archive`, { wallet: wallet?.toLowerCase() });
   return res.data;
 };
 
 export const getArchivedFiles = async (walletAddress) => {
   const wallet = (walletAddress || "").toLowerCase();
   const query = wallet ? `?wallet=${wallet}` : "";
-  const res = await axios.get(`${BASE_URL}/api/files/archive/all${query}`);
+  const res = await apiClient.get(`/files/archive/all${query}`);
   return res.data;
 };
 
 export const restoreFromArchive = async (fileId, wallet) => {
-  const res = await axios.post(`${BASE_URL}/api/files/${fileId}/restore-archive`, { wallet: wallet?.toLowerCase() });
+  const res = await apiClient.post(`/files/${fileId}/restore-archive`, { wallet: wallet?.toLowerCase() });
   return res.data;
 };
 
@@ -97,7 +138,7 @@ export const restoreFromArchive = async (fileId, wallet) => {
 // ─────────────────────────────────────────
 export const restoreFile = async (fileId, filename) => {
   try {
-    const res = await axios.post(`${BASE_URL}/api/restore/${fileId}`, {}, { responseType: 'blob' });
+    const res = await apiClient.post(`/restore/${fileId}`, {}, { responseType: 'blob' });
     downloadBlob(res.data, `RESTORED_${filename}`);
     return { success: true };
   } catch (err) {
@@ -112,7 +153,7 @@ export const restoreFile = async (fileId, filename) => {
 export const getStats = async (walletAddress) => {
   const wallet = (walletAddress || "").toLowerCase();
   const query = wallet ? `?wallet=${wallet}` : "";
-  const res = await axios.get(`${BASE_URL}/api/stats${query}`);
+  const res = await apiClient.get(`/stats${query}`);
   return res.data;
 };
 
@@ -120,19 +161,24 @@ export const getStats = async (walletAddress) => {
 // 7. EXTRAS
 // ─────────────────────────────────────────
 export const downloadOriginalFile = async (fileId, filename) => {
-  const res = await axios.get(`${BASE_URL}/api/files/${fileId}/download`, { responseType: 'blob' });
+  const res = await apiClient.get(`/files/${fileId}/download`, { responseType: 'blob' });
+  downloadBlob(res.data, filename);
+};
+
+export const downloadModifiedFile = async (fileId, filename) => {
+  const res = await apiClient.get(`/files/${fileId}/download-modified`, { responseType: 'blob' });
   downloadBlob(res.data, filename);
 };
 
 export const downloadCertificate = async (fileId) => {
-  const res = await axios.get(`${BASE_URL}/api/files/${fileId}/certificate`, { responseType: 'blob' });
+  const res = await apiClient.get(`/files/${fileId}/certificate`, { responseType: 'blob' });
   downloadBlob(res.data, `Certificate_${fileId}.pdf`);
 };
 
 export const getAuditLogs = async (walletAddress) => {
   const wallet = (walletAddress || "").toLowerCase();
   const query = wallet ? `?wallet=${wallet}` : "";
-  const res = await axios.get(`${BASE_URL}/api/audit-logs${query}`);
+  const res = await apiClient.get(`/audit-logs${query}`);
   return res.data;
 };
 
@@ -144,3 +190,51 @@ export const healthCheck = async () => {
     return false;
   }
 };
+
+// ── Binary Download Helper ──
+export const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(new Blob([blob]));
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  link.parentNode.removeChild(link);
+  window.URL.revokeObjectURL(url);
+};
+
+// ─────────────────────────────────────────
+// Public (unauthenticated) endpoints
+// ─────────────────────────────────────────
+const publicClient = axios.create({
+  baseURL: API_URL,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+export const requestNonce = async (address, chainId) => {
+  const res = await publicClient.post('/auth/nonce', { address, chainId });
+  return res.data;
+};
+
+export const verifySignature = async (message, signature) => {
+  const res = await publicClient.post('/auth/verify', { message, signature });
+  return res.data;
+};
+
+export const logoutAPI = async (token) => {
+  try {
+    await publicClient.post('/auth/logout', {}, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Ignore logout errors
+  }
+};
+
+export const getPublicVerify = async (fileId) => {
+  const res = await publicClient.get(`/public/verify/${fileId}`);
+  return res.data;
+};
+
+export { apiClient };
+export default apiClient;
