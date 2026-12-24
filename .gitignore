@@ -28,7 +28,8 @@ Thumbs.db
 go-backend/test_build
 bin/
 *.exe
-*.testgo-backend/test_bin
+*.test
+go-backend/test_bin
 
 # Local document storage
 /go-backend/backup/
@@ -36,7 +37,6 @@ bin/
 /go-backend/vault/
 
 # Environment secrets
-.env
 .env.*
 !.env.example
 
@@ -44,7 +44,6 @@ bin/
 *.log
 
 # Executables
-*.exe
 *.exe~
 
 # Testing outputs
@@ -57,5 +56,20 @@ bin/
 /hardhat-test/cache/
 /hardhat-test/coverage/
 
-# Dependencies
-node_modules/
+# Temp/debug
+*.cjs.tmp
+debug_*.cjs
+screenshot.js
+hardhat-test/deployed-addresses.json
+hardhat-test/*.py
+hardhat-test/check_hashes.py
+
+# Hardhat skills
+hardhat-test/.agents/
+hardhat-test/.claude/
+hardhat-test/AGENTS.md
+hardhat-test/CLAUDE.md
+
+# Generated ABI/bin
+frontend/contracts/abi/*.abi
+frontend/contracts/abi/*.bin
