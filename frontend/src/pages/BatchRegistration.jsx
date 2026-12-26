@@ -24,8 +24,8 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
   const fileRef = useRef();
 
   const handleFiles = async (fileList) => {
-    const arr = Array.from(fileList);
-    setFiles(arr);
+    const arr = Array.from(fileList || []);
+    if (arr.length === 0) return;
     setHashing(true);
     setError('');
     setRoot(null);
@@ -121,7 +121,7 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
         </div>
       )}
 
-      {files.length > 0 && !hashing && (
+      {Array.isArray(files) && files.length > 0 && !hashing && proofs && (
         <div className="card glass-card" style={{ padding: 20, marginBottom: 20 }}>
           <div style={{ fontSize: 11, fontWeight: 800, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12 }}>
             Batch Preview — {files.length} documents
@@ -133,13 +133,18 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
             Batch ID: {batchId}
           </div>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12 }}>
-            {files.map((f, i) => (
-              <li key={i} style={{ padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <FileText size={12} color="#94a3b8" />
-                <span style={{ color: '#cbd5e1' }}>{f.file?.name || f.hash}</span>
-                <span style={{ marginLeft: 'auto', color: '#64748b', fontFamily: 'monospace', fontSize: 10 }}>{'0x' + f.hash.slice(0, 12)}...</span>
-              </li>
-            ))}
+            {files.map((f, i) => {
+              const hash = typeof f?.hash === 'string' ? f.hash : '';
+              const name = f?.file?.name || (hash ? hash.slice(0, 12) + '...' : 'Unknown file');
+              const shortHash = hash ? ('0x' + hash.slice(0, 12) + '...') : 'N/A';
+              return (
+                <li key={i} style={{ padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileText size={12} color="#94a3b8" />
+                  <span style={{ color: '#cbd5e1' }}>{name}</span>
+                  <span style={{ marginLeft: 'auto', color: '#64748b', fontFamily: 'monospace', fontSize: 10 }}>{shortHash}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
