@@ -164,3 +164,46 @@ func WithTransaction(ctx context.Context, fn func(pgx.Tx) error) error {
 	}
 	return nil
 }
+
+// CheckSchemaReadiness verifies required schema objects for the running app version.
+// Read-only: it does not modify schema.
+func CheckSchemaReadiness(ctx context.Context) (map[string]bool, []string) {
+	checks := map[string]bool{}
+	missing := []string{}
+	if Pool == nil {
+		return checks, []string{"database_not_connected"}
+	}
+	// Required V2 columns on documents (migration 003). Missing columns cause upload/verify 500s.
+	requiredCols := []string{
+		"registry_version", "chain_id", "contract_address", "proof_id",
+		"registrant_address", "registration_mode", "certificate_id", "recipient_address", "issuer_active",
+	}
+	for _, col := range requiredCols {
+		var exists bool
+		err := Pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = $1
+			)`, col).Scan(&exists)
+		key := "documents." + col
+		checks[key] = (err == nil && exists)
+		if err != nil || !exists {
+			missing = append(missing, key)
+		}
+	}
+	// Required tables
+	for _, tbl := range []string{"documents", "document_versions", "auth_nonces", "auth_sessions", "audit_logs"} {
+		var exists bool
+		err := Pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_name = $1
+			)`, tbl).Scan(&exists)
+		key := "table." + tbl
+		checks[key] = (err == nil && exists)
+		if err != nil || !exists {
+			missing = append(missing, key)
+		}
+	}
+	return checks, missing
+}

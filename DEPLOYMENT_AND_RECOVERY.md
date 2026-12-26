@@ -34,3 +34,27 @@
 
 - When MetaMask broadcasts a transaction, the frontend immediately persists `txHash` as `PENDING` via `POST /api/seal` and `localStorage` (`dp_pending_seal`) before waiting for confirmation.
 - On refresh or RPC timeout, `Upload.jsx` restores the pending state and offers **Check On-Chain Status** (read-only receipt + contract read) or manual **Retry Blockchain Seal** without creating duplicate DB rows or auto-resubmitting transactions.
+
+
+## 4. Production migration (Neon/Render)
+
+**Root cause (2026-12-26):** production upload 500 was caused by missing migration `003_registry_v2_schema.sql` (V2 columns like `registration_mode`/registry_version/chain_id/contract_address...) on the Neon DB while backend code queried/inserted them. Startup now performs a read-only schema readiness check and refuses to start in non-local mode when required schema is missing.
+
+### Safe apply order (no data loss)
+1. **Backup first (verified):** take a Neon/Postgres backup/snapshot and confirm restore point before any schema change.
+2. Apply migrations in order (idempotent):
+   - `go-backend/migrations/001_initial_schema.sql`
+   - `go-backend/migrations/002_batch_schema.sql`
+   - `go-backend/migrations/003_registry_v2_schema.sql`
+   Or run: `cd go-backend && go run ./cmd/migrate` (uses DATABASE_URL; applies *.sql in lexical order; no drops).
+3. Restart/redeploy backend.
+4. Confirm `GET /health` shows `"schemaReady": true`.
+
+### Render/production env requirements
+- Set `ENV=production` and `GIN_MODE=release`.
+- Set `CORS_ORIGIN=https://file-proof.vercel.app` (exact frontend origin).
+- Set `DATABASE_URL` to Neon (sslmode=require), `JWT_SECRET`, `ENCRYPTION_KEY`, `PINATA_JWT`, `AUTH_DOMAIN`, `AUTH_SCHEME=https`.
+- Do not enable local-storage fallback in production.
+
+### Rollback
+- Migrations are additive/idempotent (no drops). If deploy fails after migration, rollback the **app** to previous image; keep migrated schema (safe). Restore DB snapshot only if a separate data issue occurs.

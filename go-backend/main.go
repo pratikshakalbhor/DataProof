@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"log"
@@ -79,10 +80,17 @@ func main() {
 	handlers.InitAuth(cfg, nonceStore, sm)
 	log.Println("✅ Authentication initialized")
 
-	// ── 6. Setup Gin ──
+	// 6. Setup Gin
 	ginMode := os.Getenv("GIN_MODE")
 	if ginMode == "" {
-		ginMode = gin.DebugMode
+		if cfg.IsLocal() {
+			ginMode = gin.DebugMode
+		} else {
+			ginMode = gin.ReleaseMode
+		}
+	}
+	if !cfg.IsLocal() && ginMode != gin.ReleaseMode {
+		log.Printf("WARNING: non-local environment running with GIN_MODE=%s (recommended: release)", ginMode)
 	}
 	gin.SetMode(ginMode)
 
@@ -96,13 +104,14 @@ func main() {
 	r.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
 		allowOrigin := allowedOrigin
-		if ginMode == gin.DebugMode && origin != "" {
+		// Only reflect origin in local development. Production must use explicit CORS_ORIGIN.
+		if cfg.IsLocal() && origin != "" {
 			allowOrigin = origin
 		}
 		c.Header("Access-Control-Allow-Origin", allowOrigin)
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Wallet-Address")
-		c.Header("Access-Control-Expose-Headers", "Content-Disposition")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Wallet-Address, X-Request-ID")
+		c.Header("Access-Control-Expose-Headers", "Content-Disposition, X-Request-ID")
 		c.Header("Access-Control-Allow-Credentials", "true")
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(http.StatusNoContent)
@@ -124,16 +133,28 @@ func main() {
 
 	// ── 9. Health check ──
 	r.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status":             "ok",
+		schemaCtx, schemaCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, missingSchema := database.CheckSchemaReadiness(schemaCtx)
+		schemaCancel()
+		status := "ok"
+		if !database.IsPostgresAvailable() || len(missingSchema) > 0 {
+			status = "degraded"
+		}
+		resp := gin.H{
+			"status":             status,
 			"service":            "dataproof-backend",
 			"postgres":           database.IsPostgresAvailable(),
+			"schemaReady":        len(missingSchema) == 0,
 			"chainId":            cfg.ChainID,
 			"network":            utils.NetworkNameFromEnv(),
 			"cryptoVaultAddress": cfg.CryptoVaultAddress,
 			"registryV2Address":  cfg.RegistryV2Address,
 			"version":            "2.0.0",
-		})
+		}
+		if len(missingSchema) > 0 {
+			resp["missingSchema"] = missingSchema
+		}
+		c.JSON(http.StatusOK, resp)
 	})
 
 	r.GET("/", func(c *gin.Context) {

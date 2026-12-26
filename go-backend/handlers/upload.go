@@ -25,6 +25,21 @@ import (
 var randReader = crand.Reader
 
 // UploadFile — POST /api/upload (authenticated)
+func isSchemaMismatchError(err error) bool {
+	if err == nil { return false }
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "does not exist") || strings.Contains(msg, "undefined column") || strings.Contains(msg, "no such column")
+}
+
+func requestIDFromContext(c *gin.Context) string {
+	if v, ok := c.Get("requestID"); ok {
+		if id, ok := v.(string); ok {
+			return id
+		}
+	}
+	return ""
+}
+
 func UploadFile(c *gin.Context) {
 	wallet := walletAddressFromContext(c)
 	if wallet == "" {
@@ -136,8 +151,19 @@ func UploadFile(c *gin.Context) {
 		})
 		return
 	} else if err != pgx.ErrNoRows {
-		log.Printf("❌ Duplicate check query error: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+		reqID := requestIDFromContext(c)
+		log.Printf("[UPLOAD][%s] duplicate-check failed wallet=%s mode=%s err=%v", reqID, wallet, registrationMode, err)
+		errMsg := "Upload failed during duplicate check"
+		code := "DB_DUPLICATE_CHECK_FAILED"
+		if isSchemaMismatchError(err) {
+			errMsg = "Database schema is not up to date (missing migration). Please apply latest migrations."
+			code = "DB_SCHEMA_MISMATCH"
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error":     errMsg,
+			"code":      code,
+			"requestId": reqID,
+		})
 		return
 	}
 
@@ -245,8 +271,17 @@ func UploadFile(c *gin.Context) {
 		return err
 	})
 	if err != nil {
-		log.Printf("❌ PostgreSQL INSERT ERROR: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database save failed"})
+		reqID := requestIDFromContext(c)
+		log.Printf("[UPLOAD][%s] insert failed wallet=%s fileId=%s err=%v", reqID, wallet, fileID, err)
+		errMsg := "Database save failed"
+		if isSchemaMismatchError(err) {
+			errMsg = "Database schema is not up to date (missing migration). Please apply latest migrations."
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error":     errMsg,
+			"code":      "DB_INSERT_FAILED",
+			"requestId": reqID,
+		})
 		return
 	}
 

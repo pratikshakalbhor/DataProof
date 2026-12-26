@@ -10,4 +10,8 @@ services:
         value: 10000
       - key: GO_VERSION
         value: 1.25.0
+      - key: ENV
+        value: production
+      - key: GIN_MODE
+        value: release
     autoDeploy: true

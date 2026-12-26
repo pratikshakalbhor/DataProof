@@ -248,9 +248,10 @@ func (c *Config) detectLocal() bool {
 	if os.Getenv("LOCAL_STORAGE") == "true" {
 		return true
 	}
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("ENV")))
 	deployEnv := os.Getenv("DEPLOY_ENV")
-	nodeEnv := os.Getenv("NODE_ENV")
-	if deployEnv != "" || nodeEnv == "production" {
+	nodeEnv := strings.ToLower(strings.TrimSpace(os.Getenv("NODE_ENV")))
+	if env == "production" || env == "prod" || deployEnv != "" || nodeEnv == "production" {
 		return false
 	}
 	return true
@@ -323,23 +324,23 @@ func (c *Config) IsLocal() bool {
 // Redacted returns a copy of config with secrets redacted for safe logging.
 func (c *Config) Redacted() map[string]string {
 	return map[string]string{
-		"port":             c.Port,
-		"env":              c.Env,
-		"cors_origin":      c.CORSOrigin,
-		"database_url":     redactURL(c.DATABASEURL),
-		"db_name":          c.DBName,
-		"encryption_key":   "***REDACTED***",
+		"port":                 c.Port,
+		"env":                  c.Env,
+		"cors_origin":          c.CORSOrigin,
+		"database_url":         redactURL(c.DATABASEURL),
+		"db_name":              c.DBName,
+		"encryption_key":       "***REDACTED***",
 		"rpc_url":              redactURL(c.RPCURL),
 		"chain_id":             fmt.Sprintf("%d", c.ChainID),
 		"crypto_vault_address": c.CryptoVaultAddress,
 		"registry_v2_address":  c.RegistryV2Address,
-		"pinata_gateway":   c.PinataGateway,
-		"auth_domain":      c.AuthDomain,
-		"auth_scheme":      c.AuthScheme,
-		"nonce_expiration": c.NonceExpiration.String(),
-		"session_exp":      c.SessionExpiration.String(),
-		"max_upload_mb":    fmt.Sprintf("%d", c.MaxUploadSize/(1024*1024)),
-		"is_local":         fmt.Sprintf("%v", c.localEnv),
+		"pinata_gateway":       c.PinataGateway,
+		"auth_domain":          c.AuthDomain,
+		"auth_scheme":          c.AuthScheme,
+		"nonce_expiration":     c.NonceExpiration.String(),
+		"session_exp":          c.SessionExpiration.String(),
+		"max_upload_mb":        fmt.Sprintf("%d", c.MaxUploadSize/(1024*1024)),
+		"is_local":             fmt.Sprintf("%v", c.localEnv),
 	}
 }
 

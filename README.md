@@ -19,7 +19,9 @@
 - `POST /api/batches/:batchId/revoke`, `POST /api/batches/:batchId/certificates/:docHash/revoke`.
 
 ### Database migration
-- `go-backend/migrations/002_batch_schema.sql` (additive: `certificate_batches`, `batch_documents`). Non-destructive.
+- Apply in order (idempotent, no drops): `go-backend/migrations/001_initial_schema.sql`, `002_batch_schema.sql`, `003_registry_v2_schema.sql`.
+- Safe command: `cd go-backend && go run ./cmd/migrate` (uses `DATABASE_URL`).
+- Production: take a verified DB backup/snapshot before applying; then apply migrations and restart. See `DEPLOYMENT_AND_RECOVERY.md`.
 
 ### Privacy (client-side hashing)
 - `window.crypto.subtle.digest("SHA-256", fileBytes)` computes SHA-256 from exact original file bytes.
