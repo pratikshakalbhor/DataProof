@@ -348,12 +348,35 @@ func redactURL(u string) string {
 	if u == "" {
 		return ""
 	}
-	// Strip credentials and show only host
-	if strings.Contains(u, "@") {
-		parts := strings.SplitN(u, "@", 2)
+	// Strip userinfo credentials (user:pass@host)
+	redacted := u
+	if strings.Contains(redacted, "@") {
+		parts := strings.SplitN(redacted, "@", 2)
 		if len(parts) == 2 {
-			return "***@**" + parts[1]
+			redacted = "***@***" + parts[1]
 		}
 	}
-	return u
+	// Redact common API key path segments (Alchemy/Infura/etc): /v2/<key>, /v3/<key>
+	for _, prefix := range []string{"/v2/", "/v3/", "/v1/"} {
+		if idx := strings.Index(redacted, prefix); idx >= 0 {
+			rest := redacted[idx+len(prefix):]
+			// keep nothing after the key segment
+			cut := len(rest)
+			for i, ch := range rest {
+				if ch == '/' || ch == '?' || ch == '#' {
+					cut = i
+					break
+				}
+			}
+			if cut > 0 {
+				redacted = redacted[:idx+len(prefix)] + "***REDACTED***" + rest[cut:]
+			}
+		}
+	}
+	// Redact query api keys
+	if q := strings.Index(redacted, "?"); q >= 0 {
+		// keep base URL, drop query params that may contain keys
+		redacted = redacted[:q] + "?***REDACTED***"
+	}
+	return redacted
 }

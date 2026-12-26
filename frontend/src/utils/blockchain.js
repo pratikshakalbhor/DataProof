@@ -190,6 +190,14 @@ export const getTxUrl = (txHash, chainId) => {
   return `${base}/tx/${txHash}`;
 };
 
+// Gas buffer helper (exported for regression tests). +25% by default.
+export const applyGasBuffer = (estimated, numerator = 125n, denominator = 100n) => {
+  // eslint-disable-next-line no-undef
+  const est = typeof estimated === 'bigint' ? estimated : BigInt(estimated.toString());
+  if (denominator === 0n) throw new Error('Invalid gas buffer denominator');
+  return (est * numerator) / denominator;
+};
+
 export const getAddressUrl = (address, chainId) => {
   if (!address || !String(address).startsWith('0x')) return null;
   const net = getNetworkConfig();
@@ -849,19 +857,29 @@ export const registerDocumentV2OnBlockchain = async (fileData, options = {}) => 
     );
   }
 
+  const method = registrationMode === 'institutional' ? 'issueInstitutionalCertificate' : 'registerPersonalDocument';
+  const args = registrationMode === 'institutional'
+    ? [docHashBytes32, fileId, ipfsCID, fileSize, recipient || signerAddress, certificateId]
+    : [docHashBytes32, fileId, ipfsCID, fileSize];
+
+  // Dynamic gas estimation + 25% buffer (integer arithmetic). Do NOT broadcast if estimation fails.
+  let gasLimit;
+  try {
+    const estimated = await contract[method].estimateGas(...args);
+    gasLimit = applyGasBuffer(estimated); // +25% buffer, integer arithmetic
+  } catch (err) {
+    if (isUserRejectedError(err)) {
+      throw createBlockchainError(BLOCKCHAIN_ERROR.WALLET_REJECTED, 'MetaMask transaction was rejected by the user.', err);
+    }
+    if (isRpcOrNetworkError(err)) {
+      throw createBlockchainError(BLOCKCHAIN_ERROR.RPC_UNAVAILABLE, `Gas estimation failed (transaction not broadcast): ${formatEthersError(err)}`, err);
+    }
+    throw createBlockchainError(BLOCKCHAIN_ERROR.TX_FAILED, `Gas estimation failed (transaction not broadcast): ${formatEthersError(err)}`, err);
+  }
+
   let tx;
   try {
-    if (registrationMode === 'institutional') {
-      tx = await contract.issueInstitutionalCertificate(
-        docHashBytes32, fileId, ipfsCID, fileSize, recipient || signerAddress, certificateId,
-        { gasLimit: 500000 }
-      );
-    } else {
-      tx = await contract.registerPersonalDocument(
-        docHashBytes32, fileId, ipfsCID, fileSize,
-        { gasLimit: 450000 }
-      );
-    }
+    tx = await contract[method](...args, { gasLimit });
   } catch (err) {
     if (isUserRejectedError(err)) {
       throw createBlockchainError(BLOCKCHAIN_ERROR.WALLET_REJECTED, 'MetaMask transaction was rejected by the user.', err);

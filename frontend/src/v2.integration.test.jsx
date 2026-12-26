@@ -11,6 +11,8 @@ const mockV2Contract = {
   registerPersonalDocument: jest.fn(),
   issueInstitutionalCertificate: jest.fn(),
 };
+mockV2Contract.registerPersonalDocument.estimateGas = jest.fn();
+mockV2Contract.issueInstitutionalCertificate.estimateGas = jest.fn();
 
 const mockProvider = {
   getSigner: jest.fn(),
@@ -81,6 +83,8 @@ beforeEach(() => {
   mockV2Contract.isApprovedIssuer.mockResolvedValue(false);
   mockV2Contract.computeProofId.mockResolvedValue('0x' + 'c'.repeat(64));
   mockV2Contract.verifyProof.mockResolvedValue([false]);
+  mockV2Contract.registerPersonalDocument.estimateGas.mockResolvedValue(500000n);
+  mockV2Contract.issueInstitutionalCertificate.estimateGas.mockResolvedValue(600000n);
 });
 
 describe('Phase 2 V2 Hybrid Registration Integration Tests', () => {
