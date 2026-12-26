@@ -18,7 +18,7 @@
 // fixed-size hashes, addresses, and batch identifiers.
 // ──────────────────────────────────────────────────────────────────────
 
-import { keccak256, AbiCoder, concat } from "ethers";
+import { keccak256, AbiCoder, concat, isAddress } from "ethers";
 
 // ── SHA-256 helpers (browser Web Crypto) ──────────────────────────────
 
@@ -75,6 +75,13 @@ export function normalizeBytes32(value, label = 'bytes32') {
   return '0x' + hex;
 }
 
+export function normalizeAddress(value, label = 'address') {
+  if (typeof value !== 'string' || !isAddress(value)) {
+    throw new Error(`Invalid ${label}: expected Ethereum address`);
+  }
+  return value;
+}
+
 /**
  * Compute a Merkle leaf hash matching the Solidity convention:
  *   keccak256(abi.encode(docHash(bytes32), certId(string), issuer(address),
@@ -84,7 +91,14 @@ export function normalizeBytes32(value, label = 'bytes32') {
 export function computeLeaf(docHash, certId, issuer, batchId, chainId, contractAddress) {
   const encoded = coder.encode(
     ["bytes32", "string", "address", "bytes32", "uint256", "address"],
-    [normalizeBytes32(docHash, 'docHash'), certId, issuer, normalizeBytes32(batchId, 'batchId'), Number(chainId), contractAddress]
+    [
+      normalizeBytes32(docHash, 'docHash'),
+      String(certId ?? ''),
+      normalizeAddress(issuer, 'issuer address'),
+      normalizeBytes32(batchId, 'batchId'),
+      Number(chainId),
+      normalizeAddress(contractAddress, 'contract address'),
+    ]
   );
   return keccak256(encoded);
 }

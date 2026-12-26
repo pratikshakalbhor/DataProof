@@ -2,7 +2,8 @@ import React, { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { UploadCloud, ShieldCheck, Loader2, FileText } from 'lucide-react';
 import { sha256File, buildMerkleTree, computeLeaf } from '../utils/merkle';
-import { registerBatchOnChain } from '../utils/blockchain';
+import { registerBatchOnChain, getContractConfig, getNetworkConfig } from '../utils/blockchain';
+import { isAddress } from 'ethers';
 import { apiClient } from '../utils/api';
 
 const randomBatchId = () => {
@@ -32,15 +33,27 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
     setProofs(null);
     setResult(null);
     try {
+      if (!walletAddress || !isAddress(walletAddress)) {
+        throw new Error('Connect a valid wallet before building a batch. The issuer address is required for Merkle proofs.');
+      }
+      const { merkleBatchRegistryAddress } = getContractConfig();
+      if (!merkleBatchRegistryAddress || !isAddress(merkleBatchRegistryAddress)) {
+        throw new Error('Merkle batch registry address is missing or invalid. Check REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS.');
+      }
+      const { chainIdDecimal } = getNetworkConfig();
+      if (!Number.isInteger(chainIdDecimal) || chainIdDecimal <= 0) {
+        throw new Error('Chain ID is missing or invalid.');
+      }
+      const issuer = walletAddress;
       const items = [];
       for (let i = 0; i < arr.length; i++) {
         const f = arr[i];
         const hash = await sha256File(f);
-        items.push({ file: f, hash, certId: `CERT-${i + 1}`, issuer: walletAddress });
+        items.push({ file: f, hash, certId: `CERT-${i + 1}`, issuer });
         setProgress(Math.round(((i + 1) / arr.length) * 100));
       }
       const leaves = items.map(it =>
-        computeLeaf(it.hash, it.certId, it.issuer, batchId, 31337, process.env.REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS)
+        computeLeaf(it.hash, it.certId, it.issuer, batchId, chainIdDecimal, merkleBatchRegistryAddress)
       );
       const { root: r, proofs: p } = buildMerkleTree(leaves);
       setRoot(r);
@@ -58,6 +71,9 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
     setRegistering(true);
     setError('');
     try {
+      if (!walletAddress || !isAddress(walletAddress)) {
+        throw new Error('Connect a valid wallet before registering the batch.');
+      }
       const { items, proofs: p } = proofs;
       const normalizeHash = (h) => {
         const hex = String(h || '').trim().toLowerCase();
@@ -67,7 +83,12 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
       };
       const docHashes = items.map(it => normalizeHash(it.hash));
       const certIds = items.map(it => it.certId);
-      const issuers = items.map(it => it.issuer);
+      const issuers = items.map(it => {
+        const issuer = it?.issuer;
+        if (!issuer || !isAddress(issuer)) throw new Error('Missing or invalid issuer address for batch item.');
+        if (issuer.toLowerCase() !== walletAddress.toLowerCase()) throw new Error('Issuer address does not match connected wallet.');
+        return issuer;
+      });
       const tx = await registerBatchOnChain(batchId, root, docHashes, certIds, issuers);
 
       // Confirm with backend

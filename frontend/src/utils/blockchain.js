@@ -1067,8 +1067,8 @@ const getMerkleContract = async (needSigner = false) => {
 export const registerBatchOnChain = async (batchId, rootHash, docHashes, certIds, issuers) => {
   if (typeof window === 'undefined' || !window.ethereum) throw new Error('MetaMask not installed!');
   const { merkleBatchRegistryAddress } = getContractConfig();
-  if (!merkleBatchRegistryAddress) {
-    throw new Error('MerkleBatchRegistry contract address missing in .env');
+  if (!merkleBatchRegistryAddress || !ethers.isAddress(merkleBatchRegistryAddress)) {
+    throw new Error('MerkleBatchRegistry contract address missing or invalid in .env');
   }
   if (!batchId || !batchId.startsWith('0x') || batchId.length !== 66) {
     throw new Error('Invalid batchId (expect 0x + 64 hex)');
@@ -1076,9 +1076,14 @@ export const registerBatchOnChain = async (batchId, rootHash, docHashes, certIds
   if (!rootHash || !rootHash.startsWith('0x') || rootHash.length !== 66) {
     throw new Error('Invalid rootHash (expect 0x + 64 hex)');
   }
-  if (!docHashes || docHashes.length === 0) throw new Error('Batch must contain at least one document');
+  if (!Array.isArray(docHashes) || docHashes.length === 0) throw new Error('Batch must contain at least one document');
+  if (!Array.isArray(certIds) || certIds.length !== docHashes.length) throw new Error('certIds must match docHashes length');
+  if (!Array.isArray(issuers) || issuers.length !== docHashes.length) throw new Error('issuers must match docHashes length');
   for (const h of docHashes) {
-    if (!h || !h.startsWith('0x') || h.length !== 66) throw new Error('Invalid docHash in batch');
+    if (typeof h !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(h)) throw new Error('Invalid docHash in batch (expected bytes32)');
+  }
+  for (const addr of issuers) {
+    if (typeof addr !== 'string' || !ethers.isAddress(addr)) throw new Error('Invalid issuer address in batch');
   }
 
   const contract = await getMerkleContract(true);
