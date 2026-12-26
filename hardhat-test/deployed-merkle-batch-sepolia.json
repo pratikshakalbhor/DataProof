@@ -1,0 +1,17 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "merkleBatchRegistry": "0x7FCA4dAf9D57429083917e545432577b0fE44c4d",
+  "deployer": "0xd05De6dd20B362571BbaF63ad50bee542125Ac09",
+  "deployTxHash": "0x957a60fa6a4719b94d740fdbdf1bfa928ca85322146b35cf7901875d1e690f26",
+  "blockNumber": 12417187,
+  "gasUsed": "8446222",
+  "effectiveGasPriceWei": "100003321",
+  "actualCostWei": "844650249903262",
+  "deployedAt": "2026-12-26T15:18:15.937Z",
+  "constructorArgs": [],
+  "owner": "0xd05De6dd20B362571BbaF63ad50bee542125Ac09",
+  "deployerAuthorized": true,
+  "bytecodePresent": true,
+  "note": "MerkleBatchRegistry only. CryptoVault/DataProofRegistryV2 NOT redeployed."
+}
