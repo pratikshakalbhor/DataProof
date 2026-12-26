@@ -1087,9 +1087,21 @@ export const registerBatchOnChain = async (batchId, rootHash, docHashes, certIds
   }
 
   const contract = await getMerkleContract(true);
+  // Dynamic gas estimation + 25% buffer. Do NOT broadcast if estimation fails.
+  let gasLimit;
+  try {
+    const estimated = await contract.registerBatch.estimateGas(batchId, rootHash, docHashes, certIds, issuers);
+    gasLimit = applyGasBuffer(estimated); // +25% buffer, integer arithmetic
+  } catch (e) {
+    throw createBlockchainError(
+      BLOCKCHAIN_ERROR.TX_FAILED,
+      `Gas estimation failed (transaction not broadcast): ${formatEthersError(e)}`,
+      e
+    );
+  }
   const tx = await contract.registerBatch(
     batchId, rootHash, docHashes, certIds, issuers,
-    { gasLimit: 1200000 }
+    { gasLimit }
   );
   const receipt = await tx.wait();
 
