@@ -89,11 +89,8 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
         if (issuer.toLowerCase() !== walletAddress.toLowerCase()) throw new Error('Issuer address does not match connected wallet.');
         return issuer;
       });
-      const tx = await registerBatchOnChain(batchId, root, docHashes, certIds, issuers);
 
-      // Confirm with backend
-      await apiClient.post('/batches/confirm-tx', { batchId, txHash: tx.txHash });
-      // Prepare record in DB (already done by prepare? do it now)
+      // 1) Prepare DB record first (idempotent) so confirmation has a record to update.
       await apiClient.post('/batches/prepare', {
         batchId,
         rootHash: root,
@@ -103,7 +100,14 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
           issuer: it.issuer,
           merkleProof: p[i],
         })),
-      }).catch(() => {});
+      });
+
+      // 2) Register on-chain (dynamic gas estimation handled inside).
+      const tx = await registerBatchOnChain(batchId, root, docHashes, certIds, issuers);
+
+      // 3) Confirm backend (idempotent; backend can also reconcile missing records).
+      await apiClient.post('/batches/confirm-tx', { batchId, txHash: tx.txHash });
+
       setResult({ ...tx, batchId });
       onNotify?.('Batch registered on-chain', 'success');
     } catch (e) {
@@ -189,10 +193,22 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
       )}
 
       {result && (
-        <div style={{ marginTop: 20, padding: 16, background: 'rgba(20,184,166,.08)', border: '1px solid rgba(20,184,166,.3)', borderRadius: 10 }}>
-          <div style={{ color: '#14b8a6', fontWeight: 800, marginBottom: 8 }}>✅ Batch Registered</div>
+        <div style={{ marginTop: 20, padding: 16, background: result.confirmed ? 'rgba(20,184,166,.08)' : 'rgba(245,158,11,.08)', border: result.confirmed ? '1px solid rgba(20,184,166,.3)' : '1px solid rgba(245,158,11,.3)', borderRadius: 10 }}>
+          <div style={{ color: result.confirmed ? '#14b8a6' : '#f59e0b', fontWeight: 800, marginBottom: 8 }}>{result.confirmed ? 'Batch Registered' : 'On-Chain Tx Recorded (Backend confirmation pending)'}</div>
           <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>Batch ID: {result.batchId}</div>
           <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>TX: {result.txHash}</div>
+          {!result.confirmed && (
+            <button className="btn btn-secondary" style={{ marginTop: 10 }} onClick={async () => {
+              setError('');
+              try {
+                await apiClient.post('/batches/confirm-tx', { batchId: result.batchId, txHash: result.txHash });
+                setResult({ ...result, confirmed: true });
+                onNotify?.('Batch confirmed in backend', 'success');
+              } catch (e) {
+                setError(e.response?.data?.error || e.message || 'Backend confirmation failed');
+              }
+            }}>Retry Backend Confirmation</button>
+          )}
         </div>
       )}
     </div>

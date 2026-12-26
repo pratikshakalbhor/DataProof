@@ -224,6 +224,12 @@ func PrepareBatch(c *gin.Context) {
 // Validates the on-chain receipt and contract state independently,
 // then marks the batch verified. Never trusts client txHash alone.
 // ──────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
+// ConfirmBatchTx - POST /api/batches/confirm-tx
+// Validates the on-chain receipt and contract state independently,
+// then marks the batch verified. Never trusts client txHash alone.
+// Reconciles missing DB records when on-chain batch is already verified.
+// -----------------------------------------------------------------------------
 func ConfirmBatchTx(c *gin.Context) {
 	wallet := walletAddressFromContext(c)
 	if wallet == "" {
@@ -244,8 +250,9 @@ func ConfirmBatchTx(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	// Fetch pending batch
+	// Fetch pending batch (may be missing if prepare was not recorded before on-chain success).
 	var batch models.CertificateBatch
+	batchMissing := false
 	err := database.QueryRow(ctx,
 		`SELECT id, batch_id, root_hash, issuer_address, doc_count, chain_status,
 		 COALESCE(tx_hash,''), block_number, revoked, created_at, updated_at
@@ -256,22 +263,22 @@ func ConfirmBatchTx(c *gin.Context) {
 		&batch.Revoked, &batch.CreatedAt, &batch.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Batch not found"})
+			batchMissing = true
 		} else {
-			log.Printf("❌ Batch query failed: %v", err)
+			log.Printf("Batch query failed: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database query failed"})
+			return
 		}
-		return
 	}
 
-	// Authorization: only the batch issuer or owner may confirm.
-	if !strings.EqualFold(batch.IssuerAddress, wallet) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied — you do not own this batch"})
+	// Authorization when DB record exists.
+	if !batchMissing && !strings.EqualFold(batch.IssuerAddress, wallet) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied - you do not own this batch"})
 		return
 	}
 
 	// Idempotent: already confirmed.
-	if strings.EqualFold(batch.ChainStatus, string(utils.VERIFIED)) && strings.EqualFold(batch.TxHash, input.TxHash) {
+	if !batchMissing && strings.EqualFold(batch.ChainStatus, string(utils.VERIFIED)) && strings.EqualFold(batch.TxHash, input.TxHash) {
 		c.JSON(http.StatusOK, gin.H{
 			"success":     true,
 			"batchId":     batch.BatchID,
@@ -285,7 +292,10 @@ func ConfirmBatchTx(c *gin.Context) {
 	rpcURL := os.Getenv("RPC_URL")
 	contractAddr := os.Getenv("MERKLE_BATCH_REGISTRY_ADDRESS")
 	if rpcURL == "" || contractAddr == "" {
-		// No RPC: record as pending (cannot validate on-chain).
+		if batchMissing {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Batch not found locally and RPC not configured for reconciliation"})
+			return
+		}
 		if uErr := database.Exec(ctx,
 			`UPDATE certificate_batches SET tx_hash = $1, chain_status = $2, updated_at = NOW() WHERE batch_id = $3`,
 			input.TxHash, string(utils.UNVERIFIED), input.BatchID); uErr != nil {
@@ -295,7 +305,7 @@ func ConfirmBatchTx(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"success":     false,
 			"chainStatus": "UNVERIFIED",
-			"message":     "RPC not configured — cannot validate on-chain",
+			"message":     "RPC not configured - cannot validate on-chain",
 		})
 		return
 	}
@@ -307,14 +317,17 @@ func ConfirmBatchTx(c *gin.Context) {
 	}
 	defer reader.Close()
 
-	// Validate on-chain state independently of the client-submitted txHash.
 	registered, active, err := reader.BatchExists(input.BatchID)
 	if err != nil {
-		log.Printf("⚠️  batchExists RPC failed: %v", err)
+		log.Printf("batchExists RPC failed: %v", err)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "On-chain batch validation failed"})
 		return
 	}
 	if !registered || !active {
+		if batchMissing {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Batch not found"})
+			return
+		}
 		database.Exec(ctx,
 			`UPDATE certificate_batches SET chain_status = $1, updated_at = NOW() WHERE batch_id = $2`,
 			string(utils.NOT_REGISTERED), input.BatchID)
@@ -328,11 +341,15 @@ func ConfirmBatchTx(c *gin.Context) {
 
 	root, issuer, _, docCount, reg, act, err := reader.GetBatch(input.BatchID)
 	if err != nil {
-		log.Printf("⚠️  getBatch RPC failed: %v", err)
+		log.Printf("getBatch RPC failed: %v", err)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "On-chain batch validation failed"})
 		return
 	}
 	if !reg || !act {
+		if batchMissing {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Batch not found"})
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":     false,
 			"chainStatus": "NOT_REGISTERED",
@@ -340,36 +357,63 @@ func ConfirmBatchTx(c *gin.Context) {
 		})
 		return
 	}
-	// Cross-check root, issuer, and doc count against the DB record.
-	if !strings.EqualFold(root, batch.RootHash) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Merkle root mismatch against on-chain record"})
-		return
-	}
-	if !strings.EqualFold(issuer, batch.IssuerAddress) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Issuer mismatch against on-chain record"})
-		return
-	}
-	if int(docCount) != batch.DocCount {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Document count mismatch against on-chain record"})
-		return
+
+	// Authorization / integrity checks. For missing DB records, use on-chain issuer as source of truth.
+	if batchMissing {
+		if !strings.EqualFold(issuer, wallet) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied - you do not own this batch"})
+			return
+		}
+	} else {
+		if !strings.EqualFold(root, batch.RootHash) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Merkle root mismatch against on-chain record"})
+			return
+		}
+		if !strings.EqualFold(issuer, batch.IssuerAddress) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Issuer mismatch against on-chain record"})
+			return
+		}
+		if int(docCount) != batch.DocCount {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Document count mismatch against on-chain record"})
+			return
+		}
 	}
 
-	// Verify transaction receipt succeeded (client txHash alone is not trusted).
 	receipt, err := reader.TransactionReceipt(common.HexToHash(input.TxHash))
-
 	if err != nil || receipt == nil {
-		// Receipt not yet available / not mined: keep as PENDING.
+		if batchMissing {
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": "PENDING",
+				"message":     "Transaction not yet mined - still pending",
+			})
+			return
+		}
 		database.Exec(ctx,
 			`UPDATE certificate_batches SET tx_hash = $1, chain_status = $2, updated_at = NOW() WHERE batch_id = $3`,
 			input.TxHash, string(utils.PENDING), input.BatchID)
 		c.JSON(http.StatusOK, gin.H{
 			"success":     false,
 			"chainStatus": "PENDING",
-			"message":     "Transaction not yet mined — still pending",
+			"message":     "Transaction not yet mined - still pending",
 		})
 		return
 	}
+	// Validate receipt targets the configured MerkleBatchRegistry contract.
+	tx, _, txErr := reader.TransactionByHash(common.HexToHash(input.TxHash))
+	if txErr != nil || tx == nil || tx.To() == nil || !strings.EqualFold(tx.To().Hex(), common.HexToAddress(contractAddr).Hex()) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Transaction contract address mismatch"})
+		return
+	}
 	if receipt.Status == 0 {
+		if batchMissing {
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": "FAILED",
+				"message":     "On-chain transaction failed",
+			})
+			return
+		}
 		database.Exec(ctx,
 			`UPDATE certificate_batches SET chain_status = $1, updated_at = NOW() WHERE batch_id = $2`,
 			"failed", input.BatchID)
@@ -382,12 +426,31 @@ func ConfirmBatchTx(c *gin.Context) {
 	}
 
 	now := time.Now()
-	if uErr := database.Exec(ctx,
-		`UPDATE certificate_batches SET tx_hash = $1, block_number = $2, chain_status = $3,
-			updated_at = $4 WHERE batch_id = $5`,
-		input.TxHash, receipt.BlockNumber.Uint64(), string(utils.VERIFIED), now, input.BatchID); uErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to confirm batch"})
-		return
+	if batchMissing {
+		// Reconcile missing DB record from verified on-chain state (no second blockchain tx).
+		insErr := database.Exec(ctx,
+			`INSERT INTO certificate_batches
+				(batch_id, root_hash, issuer_address, doc_count, tx_hash, block_number, chain_status, revoked, created_at, updated_at)
+			 VALUES ($1,$2,$3,$4,$5,$6,$7,FALSE,$8,$9)
+			 ON CONFLICT (batch_id) DO NOTHING`,
+			input.BatchID, root, issuer, int(docCount), input.TxHash, receipt.BlockNumber.Uint64(), string(utils.VERIFIED), now, now)
+		if insErr != nil {
+			log.Printf("Batch reconcile insert failed: %v", insErr)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reconcile batch"})
+			return
+		}
+		// If another request inserted concurrently, mark it verified (idempotent).
+		database.Exec(ctx,
+			`UPDATE certificate_batches SET tx_hash = $1, block_number = $2, chain_status = $3, updated_at = $4 WHERE batch_id = $5`,
+			input.TxHash, receipt.BlockNumber.Uint64(), string(utils.VERIFIED), now, input.BatchID)
+	} else {
+		if uErr := database.Exec(ctx,
+			`UPDATE certificate_batches SET tx_hash = $1, block_number = $2, chain_status = $3,
+				updated_at = $4 WHERE batch_id = $5`,
+			input.TxHash, receipt.BlockNumber.Uint64(), string(utils.VERIFIED), now, input.BatchID); uErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to confirm batch"})
+			return
+		}
 	}
 
 	LogAudit(wallet, input.BatchID, "", "BATCH_CONFIRMED", input.TxHash, receipt.BlockNumber.Uint64(),
@@ -403,9 +466,6 @@ func ConfirmBatchTx(c *gin.Context) {
 	})
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// ListBatches — GET /api/batches
-// ──────────────────────────────────────────────────────────────────────
 func ListBatches(c *gin.Context) {
 	wallet := walletAddressFromContext(c)
 	if wallet == "" {

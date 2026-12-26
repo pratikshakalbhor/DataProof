@@ -509,6 +509,11 @@ func (r *MerkleBatchReader) TransactionReceipt(txHash common.Hash) (*types.Recei
 	return r.client.TransactionReceipt(context.Background(), txHash)
 }
 
+// TransactionByHash returns the transaction for a hash.
+func (r *MerkleBatchReader) TransactionByHash(txHash common.Hash) (*types.Transaction, bool, error) {
+	return r.client.TransactionByHash(context.Background(), txHash)
+}
+
 // ─── DataProofRegistryV2Reader ───────────────────────────────────────
 
 // V2ProofResult holds an authoritative proof record read from DataProofRegistryV2.
