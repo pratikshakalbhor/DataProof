@@ -26,9 +26,24 @@ var randReader = crand.Reader
 
 // UploadFile — POST /api/upload (authenticated)
 func isSchemaMismatchError(err error) bool {
-	if err == nil { return false }
+	if err == nil {
+		return false
+	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "does not exist") || strings.Contains(msg, "undefined column") || strings.Contains(msg, "no such column")
+}
+
+func normalizeRegistrationMode(raw string) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	if mode == "" {
+		return "personal", nil // documented default when omitted
+	}
+	switch mode {
+	case "personal", "institutional":
+		return mode, nil
+	default:
+		return "", fmt.Errorf("unsupported registrationMode")
+	}
 }
 
 func requestIDFromContext(c *gin.Context) string {
@@ -80,9 +95,11 @@ func UploadFile(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 
-	registrationMode := strings.ToLower(strings.TrimSpace(c.PostForm("registrationMode")))
-	if registrationMode != "institutional" {
-		registrationMode = "personal"
+	registrationMode, regErr := normalizeRegistrationMode(c.PostForm("registrationMode"))
+	if regErr != nil {
+		reqID := requestIDFromContext(c)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid registrationMode. Supported values: personal, institutional", "code": "INVALID_REGISTRATION_MODE", "requestId": reqID})
+		return
 	}
 	registryVersion := strings.ToLower(strings.TrimSpace(c.PostForm("registryVersion")))
 	v2Addr := os.Getenv("REGISTRY_V2_ADDRESS")

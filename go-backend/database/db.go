@@ -191,8 +191,8 @@ func CheckSchemaReadiness(ctx context.Context) (map[string]bool, []string) {
 			missing = append(missing, key)
 		}
 	}
-	// Required tables
-	for _, tbl := range []string{"documents", "document_versions", "auth_nonces", "auth_sessions", "audit_logs"} {
+	// Required tables (001 core + 002 batch tables)
+	for _, tbl := range []string{"documents", "document_versions", "auth_nonces", "auth_sessions", "audit_logs", "certificate_batches", "batch_documents"} {
 		var exists bool
 		err := Pool.QueryRow(ctx,
 			`SELECT EXISTS (

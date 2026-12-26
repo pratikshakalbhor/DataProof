@@ -44,6 +44,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_unique_tx_hash
     ON documents(chain_id, LOWER(tx_hash))
     WHERE tx_hash IS NOT NULL AND tx_hash <> '' AND tx_hash <> 'pending';
 
+-- Backfill registration_mode only where verified semantics exist.
+-- V1/V2 code sets is_issuer_cert=true for institutional issuance; this is the only case
+-- we can establish without guessing. Rows with is_issuer_cert=false remain 'personal' (default).
+UPDATE documents
+SET registration_mode = 'institutional'
+WHERE is_issuer_cert = TRUE
+  AND COALESCE(registration_mode, 'personal') = 'personal';
+
 -- Prevent concurrent duplicate uploads per wallet + hash + registration_mode
 CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_wallet_hash_mode
     ON documents(LOWER(wallet_address), LOWER(REPLACE(original_hash, '0x', '')), COALESCE(registration_mode, 'personal'))

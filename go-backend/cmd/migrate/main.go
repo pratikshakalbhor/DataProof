@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log"
 	"os"
 	"path/filepath"
@@ -70,7 +71,12 @@ func main() {
 			continue
 		}
 		log.Printf("Applying %s ...", filepath.Base(f))
-		if err := database.Exec(ctx, sql); err != nil {
+		// Atomic per migration file (PostgreSQL DDL is transactional).
+		// Avoid nested transactions: the runner owns the transaction.
+		if err := database.WithTransaction(ctx, func(tx pgx.Tx) error {
+			_, execErr := tx.Exec(ctx, sql)
+			return execErr
+		}); err != nil {
 			log.Fatalf("Migration failed (%s): %v", filepath.Base(f), err)
 		}
 		log.Printf("OK %s", filepath.Base(f))
