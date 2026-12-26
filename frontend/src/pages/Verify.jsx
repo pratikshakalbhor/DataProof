@@ -8,7 +8,9 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { pageVariants, cardVariants } from '../utils/animations';
 import ForensicModal from '../components/ForensicModal';
+import BlockchainProofCard from '../components/BlockchainProofCard';
 import { getAllFiles, verifyFile } from '../utils/api';
+import { resolveVerificationLabel, VERIFICATION_STATE } from '../utils/blockchain';
 import '../styles/Verify.css';
 
 const AUDIT_STEPS = [
@@ -67,18 +69,17 @@ export default function Verify({ walletAddress, onNotify }) {
 
       const data = await verifyFile(suspiciousFile, vaultFile.fileId, walletAddress);
 
-      // Backend now handles on-chain verification authoritatively.
-      // Use chainState from backend response (never trust frontend-only check).
-      if (data.chainState) {
-        data.chainVerified = data.chainState === 'VERIFIED';
-        data.chainOwner    = data.chainOwner || '';
-      }
+      // Backend performs authoritative read-only on-chain verification (no MetaMask signing).
+      const resolvedState = data.chainState || data.status || VERIFICATION_STATE.NOT_REGISTERED;
+      data.resolvedState = resolvedState;
+      data.chainVerified = resolvedState === VERIFICATION_STATE.VERIFIED;
+      data.chainOwner    = data.chainOwner || '';
 
       setResult(data);
-      const isValid = data.status === 'valid' || data.isMatch;
+      const isValid = resolvedState === VERIFICATION_STATE.VERIFIED;
       if (typeof onNotify === 'function') {
         onNotify(
-          isValid ? 'Integrity verified — file authentic' : 'TAMPER DETECTED!',
+          resolveVerificationLabel(resolvedState, data.registrationMode, data.isIssuerCert),
           isValid ? 'success' : 'error'
         );
       }
@@ -97,10 +98,13 @@ export default function Verify({ walletAddress, onNotify }) {
     if (previewUrl) { URL.revokeObjectURL(previewUrl); setPreviewUrl(null); setPreviewMime(''); }
   };
 
-  const isValid = result?.status === 'valid' || result?.status === 'VALID' || result?.isMatch === true;
+  const resolvedState = result?.resolvedState || result?.chainState || result?.status || VERIFICATION_STATE.NOT_REGISTERED;
+  const isValid = resolvedState === VERIFICATION_STATE.VERIFIED;
+  const isTampered = resolvedState === VERIFICATION_STATE.HASH_MISMATCH || resolvedState === 'TAMPERED';
+  const stateLabel = resolveVerificationLabel(resolvedState, result?.registrationMode, result?.isIssuerCert);
   const riskScore = isValid ? 0 : Math.min(
     100,
-    (result?.diff?.summary?.totalChanges || 0) * 5 + (result?.comparison ? 20 : 0) + 40
+    (result?.diff?.summary?.totalChanges || 0) * 5 + (result?.comparison ? 20 : 0) + (isTampered ? 40 : 20)
   );
 
   return (
@@ -373,24 +377,40 @@ export default function Verify({ walletAddress, onNotify }) {
                 </div>
                 
                 <h2 style={{ fontSize: 28, fontWeight: 800, margin: '0 0 12px', color: isValid ? 'var(--accent-teal)' : 'var(--accent-red)', letterSpacing: '-0.03em' }}>
-                  {isValid ? 'VERIFIED' : 'TAMPER DETECTED'}
+                  {stateLabel}
                 </h2>
-                
+
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
                   {isValid ? (
                     <>
                       <div style={{ fontSize: 13, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                         Blockchain Sealed — Integrity OK
+                        {result.message || 'Blockchain Sealed — Integrity OK'}
                       </div>
                       <div style={{ height: 1, width: 40, background: 'var(--accent-teal)', opacity: 0.3, margin: '10px 0' }}></div>
                     </>
                   ) : (
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent-red)', textTransform: 'uppercase', letterSpacing: '0.15em', background: 'rgba(255, 62, 62, 0.1)', padding: '4px 12px', borderRadius: 4, border: '1px solid rgba(255, 62, 62, 0.2)' }}>
-                       Security Compromise Identified
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent-red)', textTransform: 'uppercase', letterSpacing: '0.1em', background: 'rgba(255, 62, 62, 0.1)', padding: '6px 14px', borderRadius: 6, border: '1px solid rgba(255, 62, 62, 0.2)' }}>
+                      {result.message || 'Security Compromise Identified'}
                     </div>
                   )}
                 </div>
               </div>
+
+              {/* Authoritative Blockchain Proof (separated from forensic diff) */}
+              <BlockchainProofCard
+                state={resolvedState}
+                registrationMode={result.registrationMode}
+                isIssuerCert={Boolean(result.isIssuerCert)}
+                originalHash={result.currentHash}
+                blockchainHash={result.blockchainHash || (isValid ? result.originalHash : 'Not registered / mismatch')}
+                txHash={result.txHash || result.chainTxHash}
+                blockNumber={result.blockNumber}
+                timestamp={result.chainTimestamp || result.uploadedAt}
+                uploaderWallet={result.chainOwner || result.walletAddress}
+                contractAddress={result.contractAddress}
+                network={result.network}
+                title="Blockchain Verification Proof"
+              />
 
               {/* Analysis Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 20 }}>
@@ -441,12 +461,12 @@ export default function Verify({ walletAddress, onNotify }) {
                     
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>Status</span>
-                        <span style={{ color: isValid ? 'var(--accent-teal)' : 'var(--accent-red)', fontWeight: 800 }}>{result.status?.toUpperCase()}</span>
+                        <span style={{ color: 'var(--text-secondary)' }}>Verification State</span>
+                        <span style={{ color: isValid ? 'var(--accent-teal)' : 'var(--accent-red)', fontWeight: 800 }}>{stateLabel}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '8px 0' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Blockchain</span>
-                        <span style={{ color: result.chainVerified ? 'var(--accent-teal)' : 'var(--accent-red)', fontWeight: 800 }}>{result.chainVerified ? 'VERIFIED' : 'UNSEALED'}</span>
+                        <span style={{ color: result.chainVerified ? 'var(--accent-teal)' : 'var(--accent-red)', fontWeight: 800 }}>{result.chainVerified ? 'VERIFIED' : (result.chainState || 'UNSEALED')}</span>
                       </div>
                     </div>
                   </div>

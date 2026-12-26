@@ -53,6 +53,17 @@ type FileRecord struct {
 	IssuerName     string    `json:"issuerName"`
 	SelfRegistered bool      `json:"selfRegistered"`
 	CreatedAt      time.Time `json:"createdAt"`
+
+	// ── Hybrid Registry V2 fields ──
+	RegistryVersion   string `json:"registryVersion"`
+	ChainID           uint64 `json:"chainId"`
+	ContractAddress   string `json:"contractAddress"`
+	ProofID           string `json:"proofId"`
+	RegistrantAddress string `json:"registrantAddress"`
+	RegistrationMode  string `json:"registrationMode"` // personal | institutional
+	CertificateID     string `json:"certificateId"`
+	RecipientAddress  string `json:"recipientAddress"`
+	IssuerActive      bool   `json:"issuerActive"`
 }
 
 // DocumentVersion represents a row in document_versions table.

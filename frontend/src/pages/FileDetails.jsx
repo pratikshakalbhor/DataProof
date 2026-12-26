@@ -2,10 +2,12 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getFileById, getFileVersions } from '../utils/api';
 import { generateCertificate } from '../utils/generateCertificate';
+import { getNetworkConfig, getContractConfig, VERIFICATION_STATE } from '../utils/blockchain';
+import BlockchainProofCard from '../components/BlockchainProofCard';
 import {
   Activity, AlertTriangle, Award, CheckCircle,
-  Clock, DownloadCloud, ExternalLink, FileText,
-  Link, Search, ArrowLeft, Copy
+  Clock, DownloadCloud, FileText,
+  Search, ArrowLeft, Copy
 } from 'lucide-react';
 
 const fmtSize = b =>
@@ -134,24 +136,18 @@ export default function FileDetails({ walletAddress }) {
       </div>
 
       {/* Blockchain Info */}
-      <div className="ig">
-        <div className="ig-hdr"><span><Link size={16} /></span><h3>Blockchain Audit Trail</h3></div>
-        <div className="ig-row">
-          <span className="ig-lbl">TX Hash</span>
-          {txHash ? (
-            <a href={`https://sepolia.etherscan.io/tx/${txHash}`} target="_blank" rel="noreferrer"
-              style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-purple)', wordBreak: 'break-all', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              {txHash} <ExternalLink size={11} />
-            </a>
-          ) : <span className="ig-val">—</span>}
-        </div>
-        <div className="ig-row"><span className="ig-lbl">SHA-256 Hash</span><span className="ig-val mono" style={{ wordBreak: 'break-all', fontSize: 10 }}>{hash || '—'}</span></div>
-        <div className="ig-row"><span className="ig-lbl">Uploaded At</span><span className="ig-val">{file.uploadedAt ? new Date(file.uploadedAt).toLocaleString() : '—'}</span></div>
-        <div className="ig-row"><span className="ig-lbl">Network</span><span className="ig-val" style={{ color: 'var(--accent-cyan)' }}>{file.network || 'Sepolia Testnet'}</span></div>
-        {file.walletAddress && (
-          <div className="ig-row"><span className="ig-lbl">Owner</span><span className="ig-val" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{file.walletAddress}</span></div>
-        )}
-      </div>
+      <BlockchainProofCard
+        state={file.chainStatus || (isValid ? VERIFICATION_STATE.VERIFIED : isTampered ? VERIFICATION_STATE.HASH_MISMATCH : VERIFICATION_STATE.PENDING)}
+        originalHash={hash}
+        blockchainHash={isValid ? hash : (file.chainStatus === VERIFICATION_STATE.VERIFIED ? hash : '—')}
+        txHash={txHash}
+        blockNumber={file.chainBlockNumber || file.blockNumber}
+        timestamp={file.chainTimestamp || file.uploadedAt}
+        uploaderWallet={file.chainOwner || file.walletAddress}
+        contractAddress={getContractConfig().cryptoVaultAddress}
+        network={file.network || getNetworkConfig().name}
+        title="Blockchain Audit Trail"
+      />
 
       {/* Version History */}
       {versions?.length > 0 && (

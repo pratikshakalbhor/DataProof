@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 
@@ -63,37 +65,74 @@ func UploadFile(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 
-	// ── 5. Duplicate prevention (scoped to authenticated user, DB-level unique constraint) ──
-	// Use a transaction to ensure atomicity under concurrent duplicate uploads.
+	registrationMode := strings.ToLower(strings.TrimSpace(c.PostForm("registrationMode")))
+	if registrationMode != "institutional" {
+		registrationMode = "personal"
+	}
+	registryVersion := strings.ToLower(strings.TrimSpace(c.PostForm("registryVersion")))
+	v2Addr := os.Getenv("REGISTRY_V2_ADDRESS")
+	if registryVersion == "" {
+		if v2Addr != "" {
+			registryVersion = "v2"
+		} else {
+			registryVersion = "v1"
+		}
+	}
+	contractAddrForRecord := os.Getenv("CRYPTO_VAULT_ADDRESS")
+	if registryVersion == "v2" && v2Addr != "" {
+		contractAddrForRecord = v2Addr
+	}
+	certificateID := strings.TrimSpace(c.PostForm("certificateId"))
+	recipientAddr := strings.TrimSpace(c.PostForm("recipientAddress"))
+	if recipientAddr == "" {
+		recipientAddr = wallet
+	}
+
+	// ── 5. Duplicate prevention (scoped to wallet + hash + registration_mode) ──
 	var existingID int
 	var existingFileID string
+	var existingFilename string
+	var existingFileSize int64
 	var existingTxHash string
+	var existingBlockNumber uint64
 	var existingIpfsCID string
 	var existingChainStatus string
+	var existingUploadedAt time.Time
 	var existingSelfRegistered bool
 
 	err = database.QueryRow(ctx,
-		`SELECT d.id, d.file_id, COALESCE(d.tx_hash, ''), COALESCE(d.ipfs_cid, ''), COALESCE(d.chain_status, ''), d.self_registered
+		`SELECT d.id, d.file_id, d.filename, d.file_size, COALESCE(d.tx_hash, ''), d.block_number,
+			COALESCE(d.ipfs_cid, ''), COALESCE(d.chain_status, ''), d.uploaded_at, d.self_registered
 		 FROM documents d
 		 WHERE d.wallet_address = $1
 		   AND (d.original_hash = $2 OR d.original_hash = $3)
+		   AND COALESCE(d.registration_mode, 'personal') = $4
 		   AND d.is_archived = FALSE
 		 LIMIT 1`,
-		wallet, fileHash, "0x"+fileHash).Scan(&existingID, &existingFileID, &existingTxHash, &existingIpfsCID, &existingChainStatus, &existingSelfRegistered)
+		wallet, fileHash, "0x"+fileHash, registrationMode).Scan(
+		&existingID, &existingFileID, &existingFilename, &existingFileSize,
+		&existingTxHash, &existingBlockNumber, &existingIpfsCID,
+		&existingChainStatus, &existingUploadedAt, &existingSelfRegistered)
 
 	if err == nil {
-		log.Printf("⚠️  Duplicate file detected for user %s: %s", wallet, existingFileID)
+		log.Printf("⚠️  Duplicate file detected for user %s (%s): %s (chainStatus=%s)", wallet, registrationMode, existingFileID, existingChainStatus)
 		c.JSON(http.StatusOK, gin.H{
-			"success":        true,
-			"fileId":         existingFileID,
-			"fileHash":       fileHash,
-			"filename":       "", // not needed for duplicate response
-			"txHash":         existingTxHash,
-			"ipfsCID":        existingIpfsCID,
-			"chainStatus":    existingChainStatus,
-			"message":        "File already registered for this wallet",
-			"existing":       true,
-			"selfRegistered": existingSelfRegistered,
+			"success":          true,
+			"fileId":           existingFileID,
+			"fileHash":         fileHash,
+			"filename":         existingFilename,
+			"fileSize":         existingFileSize,
+			"txHash":           existingTxHash,
+			"blockNumber":      existingBlockNumber,
+			"ipfsCID":          existingIpfsCID,
+			"chainStatus":      existingChainStatus,
+			"uploadedAt":       existingUploadedAt,
+			"registryVersion":  registryVersion,
+			"registrationMode": registrationMode,
+			"contractAddress":  contractAddrForRecord,
+			"message":          "File already registered for this wallet and mode",
+			"existing":         true,
+			"selfRegistered":   existingSelfRegistered,
 		})
 		return
 	} else if err != pgx.ErrNoRows {
@@ -126,10 +165,11 @@ func UploadFile(c *gin.Context) {
 		ipfsURL = "local-vault://" + header.Filename
 	}
 
-	// ── 8. Parse optional metadata ──
-	fileID := fmt.Sprintf("FILE-%d", time.Now().Unix())
+	// ── 8. Parse optional metadata (UUID-based fileId prevents timestamp collisions) ──
+	fileID := "FILE-" + generateUUIDv4()
 	publicID := randomString(10)
 	txHash := ""
+	chainIDVal, _ := strconv.ParseUint(strings.TrimSpace(os.Getenv("CHAIN_ID")), 10, 64)
 
 	expiryStr := c.PostForm("expiryDate")
 	var expiryDate *time.Time
@@ -171,7 +211,8 @@ func UploadFile(c *gin.Context) {
 			return err
 		}
 
-		// Insert document
+		// Insert document (with chain_id and race-safe conflict handling)
+		isInst := registrationMode == "institutional"
 		err = tx.QueryRow(ctx,
 			`INSERT INTO documents (
 				file_id, public_id, filename, file_extension, original_hash,
@@ -179,16 +220,19 @@ func UploadFile(c *gin.Context) {
 				vault_path, extracted_text, wallet_address, tx_hash, block_number,
 				status, is_revoked, is_archived, visibility, shared_with,
 				expiry_date, version, uploaded_at, updated_at, chain_status,
-				self_registered, created_at
+				is_issuer_cert, self_registered, registry_version, chain_id, contract_address,
+				registrant_address, registration_mode, certificate_id, recipient_address, created_at
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-				$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+				$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+				$31, $32, $33, $34, $35)
 			 RETURNING id`,
 			fileID, publicID, header.Filename, ext, fileHash,
 			ipfsURL, ipfsCID, header.Size, header.Header.Get("Content-Type"), "",
 			"", extractedText, wallet, txHash, 0,
 			"pending", false, false, "private", []string{},
 			expiryDate, 1, now, now,
-			string(utils.PENDING), true, now).Scan(&existingID)
+			string(utils.PENDING), isInst, !isInst, registryVersion, chainIDVal, contractAddrForRecord,
+			wallet, registrationMode, certificateID, recipientAddr, now).Scan(&existingID)
 		if err != nil {
 			return err
 		}
@@ -215,19 +259,22 @@ func UploadFile(c *gin.Context) {
 
 	// ── 13. Response ──
 	c.JSON(http.StatusCreated, gin.H{
-		"success":        true,
-		"fileId":         fileID,
-		"publicId":       publicID,
-		"filename":       header.Filename,
-		"fileHash":       fileHash,
-		"ipfsCID":        ipfsCID,
-		"ipfsURL":        ipfsURL,
-		"encryptedUrl":   ipfsURL,
-		"fileSize":       header.Size,
-		"txHash":         "",
-		"chainStatus":    "PENDING",
-		"selfRegistered": true,
-		"message":        "File uploaded. Seal on blockchain to complete registration.",
+		"success":          true,
+		"fileId":           fileID,
+		"publicId":         publicID,
+		"filename":         header.Filename,
+		"fileHash":         fileHash,
+		"ipfsCID":          ipfsCID,
+		"ipfsURL":          ipfsURL,
+		"encryptedUrl":     ipfsURL,
+		"fileSize":         header.Size,
+		"txHash":           "",
+		"chainStatus":      "PENDING",
+		"registryVersion":  registryVersion,
+		"registrationMode": registrationMode,
+		"contractAddress":  contractAddrForRecord,
+		"selfRegistered":   registrationMode != "institutional",
+		"message":          "File uploaded. Seal on blockchain to complete registration.",
 	})
 }
 
@@ -312,25 +359,38 @@ func ConfirmTransaction(c *gin.Context) {
 	}
 
 	var body struct {
-		FileID string `json:"fileId" binding:"required"`
-		TxHash string `json:"txHash" binding:"required"`
+		FileID          string `json:"fileId" binding:"required"`
+		TxHash          string `json:"txHash" binding:"required"`
+		RegistryVersion string `json:"registryVersion"`
+		ProofID         string `json:"proofId"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+
+	// Prevent transaction reuse across different documents
+	var reusedFileID string
+	if err := database.QueryRow(ctx,
+		`SELECT file_id FROM documents WHERE LOWER(tx_hash) = LOWER($1) AND file_id <> $2 LIMIT 1`,
+		body.TxHash, body.FileID).Scan(&reusedFileID); err == nil && reusedFileID != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": "Transaction hash already bound to another document"})
+		return
+	}
 
 	// Fetch file record
 	var record models.FileRecord
 	err := database.QueryRow(ctx,
-		`SELECT id, file_id, filename, wallet_address, COALESCE(tx_hash, ''), block_number, original_hash
+		`SELECT id, file_id, filename, wallet_address, COALESCE(tx_hash, ''), block_number, original_hash,
+			COALESCE(registry_version, 'v1'), COALESCE(registration_mode, 'personal')
 		 FROM documents WHERE file_id = $1`,
 		body.FileID).Scan(
 		&record.ID, &record.FileID, &record.Filename, &record.WalletAddress,
-		&record.TxHash, &record.BlockNumber, &record.OriginalHash)
+		&record.TxHash, &record.BlockNumber, &record.OriginalHash,
+		&record.RegistryVersion, &record.RegistrationMode)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			c.JSON(http.StatusNotFound, gin.H{"error": "File not found"})
@@ -350,8 +410,86 @@ func ConfirmTransaction(c *gin.Context) {
 		return
 	}
 
-	// On-chain validation: verify receipt and contract state
+	// On-chain validation: verify receipt, events, sender, contract, and authoritative proof
 	rpcURL := os.Getenv("RPC_URL")
+	v2Addr := os.Getenv("REGISTRY_V2_ADDRESS")
+	isV2 := strings.EqualFold(record.RegistryVersion, "v2") || strings.EqualFold(body.RegistryVersion, "v2") || body.ProofID != ""
+
+	if isV2 && rpcURL != "" && v2Addr != "" {
+		v2Reader, err := utils.NewRegistryV2Reader(rpcURL, v2Addr)
+		if err != nil {
+			database.Exec(ctx,
+				`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
+				string(utils.NETWORK_UNAVAILABLE), err.Error(), body.FileID)
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": string(utils.NETWORK_UNAVAILABLE),
+				"message":     "RPC unavailable — cannot verify V2 registration",
+			})
+			return
+		}
+		defer v2Reader.Close()
+
+		proof, blockNumber, vErr := v2Reader.VerifyReceiptAndRegistration(
+			common.HexToHash(body.TxHash), wallet, record.OriginalHash,
+		)
+		if vErr != nil {
+			database.Exec(ctx,
+				`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
+				string(utils.REGISTRATION_FAILED), vErr.Error(), body.FileID)
+			c.JSON(http.StatusOK, gin.H{
+				"success":     false,
+				"chainStatus": string(utils.REGISTRATION_FAILED),
+				"message":     vErr.Error(),
+			})
+			return
+		}
+
+		regMode := "personal"
+		isInst := proof.Mode == 1
+		if isInst {
+			regMode = "institutional"
+		}
+		now := time.Now()
+		err = database.Exec(ctx,
+			`UPDATE documents SET chain_status = $1, status = $2, chain_verified_at = $3,
+				updated_at = $3, chain_tx_hash = $4, chain_block_number = $5, block_number = $5,
+				chain_owner = $6, chain_timestamp = $7, registry_version = 'v2',
+				contract_address = $8, proof_id = $9, registrant_address = $6,
+				registration_mode = $10, is_issuer_cert = $11, self_registered = $12,
+				issuer_address = $13, issuer_active = $14, chain_error = ''
+			 WHERE file_id = $15`,
+			string(utils.VERIFIED), "valid", now, body.TxHash, blockNumber,
+			proof.Registrant, proof.Timestamp, v2Addr, proof.ProofID,
+			regMode, isInst, !isInst, proof.Issuer, proof.IssuerActive, body.FileID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update V2 chain status"})
+			return
+		}
+
+		LogAudit(wallet, body.FileID, record.Filename, "TX_CONFIRMED_V2", body.TxHash, blockNumber,
+			fmt.Sprintf("V2 mode=%s proofId=%s", regMode, proof.ProofID))
+
+		c.JSON(http.StatusOK, gin.H{
+			"success":          true,
+			"fileId":           body.FileID,
+			"txHash":           body.TxHash,
+			"blockNumber":      blockNumber,
+			"chainStatus":      string(utils.VERIFIED),
+			"registryVersion":  "v2",
+			"registrationMode": regMode,
+			"proofId":          proof.ProofID,
+			"onChainHash":      proof.DocHash,
+			"chainOwner":       proof.Registrant,
+			"chainTimestamp":   proof.Timestamp,
+			"issuerActive":     proof.IssuerActive,
+			"contractAddress":  v2Addr,
+			"network":          utils.NetworkNameFromEnv(),
+			"message":          "V2 registration verified on-chain",
+		})
+		return
+	}
+
 	contractAddr := os.Getenv("CRYPTO_VAULT_ADDRESS")
 	if rpcURL != "" && contractAddr != "" {
 		reader, err := utils.NewCryptoVaultReader(rpcURL, contractAddr)
@@ -369,16 +507,37 @@ func ConfirmTransaction(c *gin.Context) {
 		}
 		defer reader.Close()
 
-		exists, isMatch, _, isRevoked, err := reader.VerifyFileOnCryptoVault(body.FileID, record.OriginalHash)
+		blockNumber := record.BlockNumber
+		if receipt, rErr := reader.TransactionReceipt(common.HexToHash(body.TxHash)); rErr == nil && receipt != nil {
+			if receipt.BlockNumber != nil {
+				blockNumber = receipt.BlockNumber.Uint64()
+			}
+			if receipt.Status == 0 {
+				database.Exec(ctx,
+					`UPDATE documents SET chain_status = $1, status = $2, chain_error = $3, block_number = $4, updated_at = NOW() WHERE file_id = $5`,
+					string(utils.REGISTRATION_FAILED), "failed", "Transaction reverted on-chain", blockNumber, body.FileID)
+				c.JSON(http.StatusOK, gin.H{
+					"success":     false,
+					"fileId":      body.FileID,
+					"txHash":      body.TxHash,
+					"blockNumber": blockNumber,
+					"chainStatus": string(utils.REGISTRATION_FAILED),
+					"message":     "Transaction reverted on-chain",
+				})
+				return
+			}
+		}
+
+		exists, isMatch, onChainHash, isRevoked, chainOwner, chainTimestamp, err := reader.VerifyFileOnCryptoVault(body.FileID, record.OriginalHash)
 		if err != nil {
 			log.Printf("⚠️  On-chain validation failed: %v", err)
 			database.Exec(ctx,
 				`UPDATE documents SET chain_status = $1, chain_error = $2, updated_at = NOW() WHERE file_id = $3`,
-				string(utils.UNVERIFIED), err.Error(), body.FileID)
+				string(utils.NETWORK_UNAVAILABLE), err.Error(), body.FileID)
 			c.JSON(http.StatusOK, gin.H{
 				"success":     false,
-				"chainStatus": "UNVERIFIED",
-				"message":     "On-chain validation failed",
+				"chainStatus": string(utils.NETWORK_UNAVAILABLE),
+				"message":     "On-chain validation unavailable",
 				"error":       err.Error(),
 			})
 			return
@@ -393,7 +552,7 @@ func ConfirmTransaction(c *gin.Context) {
 			status = "revoked"
 		} else if !exists {
 			chainStatus = string(utils.NOT_REGISTERED)
-			status = "unverified"
+			status = "pending"
 		} else if !isMatch {
 			chainStatus = string(utils.HASH_MISMATCH)
 			status = "hash_mismatch"
@@ -404,26 +563,33 @@ func ConfirmTransaction(c *gin.Context) {
 
 		err = database.Exec(ctx,
 			`UPDATE documents SET chain_status = $1, status = $2, chain_verified_at = $3,
-				updated_at = $3, chain_tx_hash = $4, chain_block_number = $5
-			 WHERE file_id = $6`,
-			chainStatus, status, now, body.TxHash, record.BlockNumber, body.FileID)
+				updated_at = $3, chain_tx_hash = $4, chain_block_number = $5, block_number = $5,
+				chain_owner = $6, chain_timestamp = $7, chain_error = ''
+			 WHERE file_id = $8`,
+			chainStatus, status, now, body.TxHash, blockNumber, chainOwner, chainTimestamp, body.FileID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update chain status"})
 			return
 		}
 
-		LogAudit(wallet, body.FileID, record.Filename, "TX_CONFIRMED", body.TxHash, record.BlockNumber,
+		LogAudit(wallet, body.FileID, record.Filename, "TX_CONFIRMED", body.TxHash, blockNumber,
 			fmt.Sprintf("Chain status: %s", chainStatus))
 
 		c.JSON(http.StatusOK, gin.H{
-			"success":     true,
-			"fileId":      body.FileID,
-			"txHash":      body.TxHash,
-			"chainStatus": chainStatus,
-			"exists":      exists,
-			"isMatch":     isMatch,
-			"isRevoked":   isRevoked,
-			"message":     "Transaction confirmed on-chain",
+			"success":         chainStatus == string(utils.VERIFIED),
+			"fileId":          body.FileID,
+			"txHash":          body.TxHash,
+			"blockNumber":     blockNumber,
+			"chainStatus":     chainStatus,
+			"onChainHash":     onChainHash,
+			"chainOwner":      chainOwner,
+			"chainTimestamp":  chainTimestamp,
+			"contractAddress": contractAddr,
+			"network":         utils.NetworkNameFromEnv(),
+			"exists":          exists,
+			"isMatch":         isMatch,
+			"isRevoked":       isRevoked,
+			"message":         "Transaction confirmed on-chain",
 		})
 		return
 	}
@@ -437,6 +603,16 @@ func ConfirmTransaction(c *gin.Context) {
 		"chainStatus": "UNVERIFIED",
 		"message":     "RPC not configured — cannot validate on-chain",
 	})
+}
+
+func generateUUIDv4() string {
+	b := make([]byte, 16)
+	if _, err := randReader.Read(b); err != nil {
+		return fmt.Sprintf("%d-%s", time.Now().UnixNano(), randomString(8))
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func randomString(n int) string {

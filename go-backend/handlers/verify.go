@@ -57,94 +57,14 @@ func VerifyFile(c *gin.Context) {
 
 	var scanErr error
 	if fileId != "" && fileId != "undefined" && fileId != "null" {
-		scanErr = database.QueryRow(ctx,
-			`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-				COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-				COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-				COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-				visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-				updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-				COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-				chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-				self_registered, created_at
-			 FROM documents WHERE file_id = $1`,
-			fileId).Scan(
-			&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-			&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-			&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-			&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-			&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-			&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-			&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-			&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-			&record.SelfRegistered, &record.CreatedAt)
+		scanErr = queryDocumentRecord(ctx, "file_id = $1", &record, &sharedWith, fileId)
 	} else {
-		// Try by hash
-		scanErr = database.QueryRow(ctx,
-			`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-				COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-				COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-				COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-				visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-				updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-				COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-				chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-				self_registered, created_at
-			 FROM documents WHERE original_hash = $1`,
-			newHash).Scan(
-			&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-			&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-			&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-			&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-			&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-			&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-			&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-			&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-			&record.SelfRegistered, &record.CreatedAt)
+		// Try by hash, then 0x-prefixed hash, then filename
+		scanErr = queryDocumentRecord(ctx, "original_hash = $1", &record, &sharedWith, newHash)
 		if scanErr != nil {
-			scanErr = database.QueryRow(ctx,
-				`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-					COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-					COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-					COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-					visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-					updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-					COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-					chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-					self_registered, created_at
-				 FROM documents WHERE original_hash = $1`,
-				"0x"+newHash).Scan(
-				&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-				&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-				&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-				&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-				&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-				&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-				&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-				&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-				&record.SelfRegistered, &record.CreatedAt)
+			scanErr = queryDocumentRecord(ctx, "original_hash = $1", &record, &sharedWith, "0x"+newHash)
 			if scanErr != nil {
-				scanErr = database.QueryRow(ctx,
-					`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-						COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-						COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-						COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-						visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-						updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-						COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-						chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-						self_registered, created_at
-					 FROM documents WHERE filename = $1`,
-					header.Filename).Scan(
-					&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-					&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-					&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-					&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-					&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-					&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-					&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-					&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-					&record.SelfRegistered, &record.CreatedAt)
+				scanErr = queryDocumentRecord(ctx, "filename = $1", &record, &sharedWith, header.Filename)
 			}
 		}
 	}
@@ -180,143 +100,76 @@ func VerifyFile(c *gin.Context) {
 		dbStatus = "TAMPERED"
 	}
 
-	// ── 4. On-chain verification (authoritative, not PostgreSQL sole source of truth) ──
-	chainResult := &utils.ChainVerificationResult{
-		State:   utils.UNVERIFIED,
-		Network: "ethereum",
-	}
-
+	// ── 4. On-chain verification (authoritative, never silently substituted by DB) ──
 	rpcURL := os.Getenv("RPC_URL")
 	registryAddr := os.Getenv("FILE_REGISTRY_ADDRESS")
 	vaultAddr := os.Getenv("CRYPTO_VAULT_ADDRESS")
 
-	if rpcURL != "" && registryAddr != "" {
-		reader, err := utils.NewFileRegistryReader(rpcURL, registryAddr)
-		if err != nil {
-			chainResult.State = utils.NETWORK_UNAVAILABLE
-			chainResult.Error = fmt.Sprintf("RPC connection failed: %v", err)
-			log.Printf("⚠️ On-chain verification unavailable: %v", err)
-		} else {
-			defer reader.Close()
-			cvResult, err := reader.VerifyHash(newHash)
-			if err != nil {
-				chainResult.State = utils.NETWORK_UNAVAILABLE
-				chainResult.Error = fmt.Sprintf("RPC call failed: %v", err)
-				log.Printf("⚠️ On-chain verification RPC error: %v", err)
-			} else {
-				chainResult = cvResult
-				log.Printf("[ON-CHAIN] hash=%s state=%s exists=%v valid=%v",
-					newHash[:16], chainResult.State, chainResult.Exists, chainResult.Valid)
-			}
-		}
-	} else {
-		chainResult.State = utils.NETWORK_UNAVAILABLE
-		chainResult.Error = "RPC_URL or FILE_REGISTRY_ADDRESS not configured"
-	}
+	chainResult, onChainHash, usedContract := verifyOnBlockchain(rpcURL, vaultAddr, registryAddr, fileId, newHash, &record, dbFound)
 
-	// ── 5. Also check CryptoVault for revocation status ──
-	if rpcURL != "" && vaultAddr != "" && fileId != "" {
-		vaultReader, err := utils.NewCryptoVaultReader(rpcURL, vaultAddr)
-		if err == nil {
-			defer vaultReader.Close()
-			exists, isMatch, _, isRevoked, err := vaultReader.VerifyFileOnCryptoVault(fileId, newHash)
-			if err == nil {
-				if isRevoked {
-					chainResult.State = utils.REVOKED
-				} else if !exists {
-					if chainResult.State == utils.VERIFIED {
-						chainResult.State = utils.NOT_REGISTERED
-					}
-				} else if !isMatch {
-					chainResult.State = utils.HASH_MISMATCH
-				} else if chainResult.State == utils.VERIFIED {
-					chainResult.State = utils.VERIFIED
-				}
-			}
-		}
-	}
-
-	// ── 6. Combined decision ──
+	// ── 5. Combined authoritative decision ──
 	var finalStatus, message string
 	var isMatch bool
 
-	// A file revoked in the database (owner revocation) is REVOKED regardless of on-chain state,
-	// because the backend revocation path records the revocation in the DB (RevokeFile) and the
-	// backend may not hold a signer to submit an on-chain revoke transaction.
 	switch {
-	case record.IsRevoked:
+	case record.IsRevoked || chainResult.State == utils.REVOKED:
 		finalStatus = "REVOKED"
+		chainResult.State = utils.REVOKED
 		isMatch = false
-		message = "🔒 File has been revoked"
-	case dbStatus == "TAMPERED":
-		finalStatus = "TAMPERED"
+		message = "File has been revoked on the blockchain"
+	case chainResult.State == utils.ISSUER_INACTIVE:
+		finalStatus = "ISSUER_INACTIVE"
 		isMatch = false
-		message = "❌ File has been modified — tampering detected"
-	case dbStatus == "NOT_REGISTERED":
-		switch chainResult.State {
-		case utils.VERIFIED:
-			finalStatus = "VERIFIED"
-			isMatch = true
-			message = "✅ File verified on-chain (not in local DB)"
-		case utils.NOT_REGISTERED:
-			finalStatus = "NOT_REGISTERED"
-			isMatch = false
-			message = "🚫 File not found in registry"
-		case utils.REVOKED:
-			finalStatus = "REVOKED"
-			isMatch = false
-			message = "🔒 File has been revoked"
-		case utils.NETWORK_UNAVAILABLE:
-			finalStatus = "NETWORK_UNAVAILABLE"
-			isMatch = false
-			message = "⚠️ Blockchain unavailable — cannot verify"
-		default:
-			finalStatus = "UNVERIFIED"
-			isMatch = false
-			message = "⚠️ Verification inconclusive"
+		message = "Issuer Inactive — institutional issuer is no longer approved on-chain"
+	case chainResult.State == utils.VERIFIED:
+		finalStatus = "VERIFIED"
+		isMatch = true
+		if record.RegistrationMode == "institutional" || record.IsIssuerCert {
+			message = "Institution Verified — document hash matches approved institutional certificate"
+		} else {
+			message = "Self-Registered — document hash matches personal on-chain registration"
 		}
-	case dbStatus == "VALID":
-		switch chainResult.State {
-		case utils.VERIFIED:
-			finalStatus = "VERIFIED"
-			isMatch = true
-			message = "✅ File authentic — verified on-chain and in registry"
-		case utils.HASH_MISMATCH:
-			finalStatus = "HASH_MISMATCH"
-			isMatch = false
-			message = "⚠️ Hash mismatch between local record and blockchain"
-		case utils.REVOKED:
-			finalStatus = "REVOKED"
-			isMatch = false
-			message = "🔒 File has been revoked on-chain"
-		case utils.NOT_REGISTERED:
-			finalStatus = "VALID"
-			isMatch = true
-			message = "✅ File authentic (local registry) — not on-chain"
-		case utils.NETWORK_UNAVAILABLE:
-			finalStatus = "VALID"
-			isMatch = true
-			message = "✅ File authentic (local registry) — blockchain unavailable"
-		case utils.PENDING:
-			finalStatus = "PENDING"
-			isMatch = true
-			message = "⏳ File registered — awaiting blockchain confirmation"
-		default:
-			finalStatus = "UNVERIFIED"
-			isMatch = true
-			message = "⚠️ Verification inconclusive"
-		}
+	case chainResult.State == utils.HASH_MISMATCH:
+		finalStatus = "HASH_MISMATCH"
+		isMatch = false
+		message = "Modified Document — uploaded file hash does not match blockchain-registered hash"
+	case chainResult.State == utils.NETWORK_UNAVAILABLE:
+		finalStatus = "NETWORK_UNAVAILABLE"
+		isMatch = false
+		message = "Blockchain Verification Unavailable — RPC node unreachable"
+	case chainResult.State == utils.PENDING:
+		finalStatus = "PENDING"
+		isMatch = false
+		message = "Pending Confirmation — transaction submitted and awaiting block confirmation"
+	case chainResult.State == utils.REGISTRATION_FAILED:
+		finalStatus = "REGISTRATION_FAILED"
+		isMatch = false
+		message = "Registration Failed — document was not sealed on the blockchain"
+	default:
+		finalStatus = "NOT_REGISTERED"
+		chainResult.State = utils.NOT_REGISTERED
+		isMatch = false
+		message = "Not Registered on Blockchain — no on-chain seal found for this document"
 	}
 
-	// ── 7. Diff for tampered files ──
+	// ── 6. Forensic comparison (strictly separated from blockchain verification) ──
+	authoritativeOrigHash := onChainHash
+	if authoritativeOrigHash == "" {
+		authoritativeOrigHash = dbHash
+	}
+
 	var diffResult gin.H
-	if finalStatus == "TAMPERED" && dbFound {
+	if dbFound && (finalStatus == "HASH_MISMATCH" || (dbStatus == "TAMPERED" && finalStatus != "VERIFIED")) {
 		diffResult = generateFileDiffFromIPFS(record, fileBytes, header.Filename)
 	}
 
-	// ── 8. Update PostgreSQL record ──
+	// ── 7. Update PostgreSQL record ──
 	now := time.Now()
 	if dbFound {
+		dbRecordStatus := strings.ToLower(finalStatus)
+		if finalStatus == "HASH_MISMATCH" {
+			dbRecordStatus = "tampered"
+		}
 		err := database.Exec(ctx,
 			`UPDATE documents SET status = $1, verified_at = $2, chain_status = $3,
 				chain_owner = $4, chain_signer = $5, chain_timestamp = $6,
@@ -324,7 +177,7 @@ func VerifyFile(c *gin.Context) {
 				chain_tx_hash = $10, chain_verified_at = $11, chain_error = $12,
 				is_revoked = $13, updated_at = $2
 			 WHERE file_id = $14`,
-			strings.ToLower(finalStatus), now, string(chainResult.State),
+			dbRecordStatus, now, string(chainResult.State),
 			chainResult.Owner, chainResult.Signer, chainResult.Timestamp,
 			chainResult.IPFSCID, chainResult.BlockNumber, chainResult.BlockHash,
 			chainResult.TxHash, now, chainResult.Error,
@@ -333,7 +186,7 @@ func VerifyFile(c *gin.Context) {
 			log.Printf("❌ Failed to update verification record: %v", err)
 		}
 
-		if finalStatus == "TAMPERED" {
+		if finalStatus == "HASH_MISMATCH" {
 			// Insert into verification_history (replaces tamper_logs)
 			err = database.Exec(ctx,
 				`INSERT INTO verification_history (document_id, file_id, filename, wallet_address,
@@ -341,7 +194,7 @@ func VerifyFile(c *gin.Context) {
 					chain_state, diff_data, is_tampered)
 				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10, TRUE)`,
 				record.ID, record.FileID, record.Filename, record.WalletAddress,
-				dbHash, newHash, storedSize, header.Size, chainResult.State, diffToJSON(diffResult))
+				authoritativeOrigHash, newHash, storedSize, header.Size, chainResult.State, diffToJSON(diffResult))
 			if err != nil {
 				log.Printf("❌ Failed to insert verification history: %v", err)
 			}
@@ -421,11 +274,11 @@ func VerifyFile(c *gin.Context) {
 
 		// Notifications
 		switch finalStatus {
-		case "VERIFIED", "VALID":
+		case "VERIFIED":
 			if wallet != "" {
 				NotifyVerifyValid(record.WalletAddress, record.Filename, record.FileID)
 			}
-		case "TAMPERED":
+		case "HASH_MISMATCH":
 			if wallet != "" {
 				NotifyTamperDetected(record.WalletAddress, record.Filename, record.FileID)
 			}
@@ -440,32 +293,70 @@ func VerifyFile(c *gin.Context) {
 			fmt.Sprintf("Result: %s | Chain: %s", finalStatus, chainResult.State))
 	}
 
-	// ── 9. Response ──
-	resp := gin.H{
-		"success":       true,
-		"status":        finalStatus,
-		"isMatch":       isMatch,
-		"dbVerified":    dbFound && newHash == dbHash,
-		"chainVerified": chainResult.State == utils.VERIFIED,
-		"chainState":    string(chainResult.State),
-		"currentHash":   newHash,
-		"originalHash":  dbHash,
-		"message":       message,
-		"fileId":        fileId,
-		"filename":      record.Filename,
-		"fileName":      record.Filename,
-		"txHash":        record.TxHash,
-		"chainTxHash":   chainResult.TxHash,
-		"walletAddress": record.WalletAddress,
-		"uploadedAt":    record.UploadedAt,
-		"ipfsCID":       record.IpfsCID,
-		"chainOwner":    chainResult.Owner,
-		"chainSigner":   chainResult.Signer,
-		"chainError":    chainResult.Error,
-		"network":       chainResult.Network,
+	// ── 8. Response ──
+	blockNumber := chainResult.BlockNumber
+	if blockNumber == 0 {
+		blockNumber = record.ChainBlockNumber
 	}
-	if comparison := buildComparison(dbFound, dbHash, newHash, storedSize, header.Size); comparison != nil {
+	if blockNumber == 0 {
+		blockNumber = record.BlockNumber
+	}
+	txHashOut := record.TxHash
+	if chainResult.TxHash != "" {
+		txHashOut = chainResult.TxHash
+	}
+	uploaderWallet := chainResult.Owner
+	if uploaderWallet == "" {
+		uploaderWallet = record.WalletAddress
+	}
+
+	resp := gin.H{
+		"success":         true,
+		"status":          finalStatus,
+		"isMatch":         isMatch,
+		"dbVerified":      dbFound && newHash == dbHash,
+		"chainVerified":   chainResult.State == utils.VERIFIED,
+		"chainState":      string(chainResult.State),
+		"currentHash":     newHash,
+		"originalHash":    authoritativeOrigHash,
+		"blockchainHash":  onChainHash,
+		"dbHash":          dbHash,
+		"message":         message,
+		"fileId":          fileId,
+		"filename":        record.Filename,
+		"fileName":        record.Filename,
+		"txHash":          txHashOut,
+		"chainTxHash":     chainResult.TxHash,
+		"blockNumber":     blockNumber,
+		"chainTimestamp":  chainResult.Timestamp,
+		"walletAddress":   uploaderWallet,
+		"uploadedAt":      record.UploadedAt,
+		"ipfsCID":         record.IpfsCID,
+		"chainOwner":      chainResult.Owner,
+		"chainSigner":     chainResult.Signer,
+		"chainError":      chainResult.Error,
+		"contractAddress":  usedContract,
+		"network":          chainResult.Network,
+		"registryVersion":  record.RegistryVersion,
+		"registrationMode": record.RegistrationMode,
+		"proofId":          record.ProofID,
+		"issuerActive":     record.IssuerActive,
+		"blockchainVerification": gin.H{
+			"state":           string(chainResult.State),
+			"verified":        chainResult.State == utils.VERIFIED,
+			"blockchainHash":  onChainHash,
+			"txHash":          txHashOut,
+			"blockNumber":     blockNumber,
+			"timestamp":       chainResult.Timestamp,
+			"uploaderWallet":  uploaderWallet,
+			"contractAddress": usedContract,
+			"network":         chainResult.Network,
+			"error":           chainResult.Error,
+		},
+	}
+	if comparison := buildComparison(dbFound, authoritativeOrigHash, newHash, storedSize, header.Size); comparison != nil {
 		resp["comparison"] = comparison
+		resp["forensicComparison"] = comparison
 	}
 	if diffResult != nil {
 		resp["diff"] = diffResult
@@ -507,49 +398,9 @@ func VerifyByHash(c *gin.Context) {
 	var scanErr error
 
 	if body.FileID != "" && body.FileID != "undefined" && body.FileID != "null" {
-		scanErr = database.QueryRow(ctx,
-			`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-				COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-				COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-				COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-				visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-				updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-				COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-				chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-				self_registered, created_at
-			 FROM documents WHERE file_id = $1`,
-			body.FileID).Scan(
-			&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-			&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-			&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-			&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-			&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-			&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-			&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-			&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-			&record.SelfRegistered, &record.CreatedAt)
+		scanErr = queryDocumentRecord(ctx, "file_id = $1", &record, &sharedWith, body.FileID)
 	} else {
-		scanErr = database.QueryRow(ctx,
-			`SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
-				COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
-				COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
-				COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
-				visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
-				updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
-				COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
-				chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
-				self_registered, created_at
-			 FROM documents WHERE original_hash = $1 OR original_hash = $2`,
-			newHash, "0x"+newHash).Scan(
-			&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
-			&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
-			&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
-			&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
-			&record.Visibility, &sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
-			&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
-			&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
-			&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
-			&record.SelfRegistered, &record.CreatedAt)
+		scanErr = queryDocumentRecord(ctx, "original_hash = $1 OR original_hash = $2", &record, &sharedWith, newHash, "0x"+newHash)
 	}
 	record.SharedWith = sharedWith
 	if scanErr != nil {
@@ -566,37 +417,250 @@ func VerifyByHash(c *gin.Context) {
 		dbHash = strings.ToLower(strings.TrimPrefix(record.OriginalHash, "0x"))
 	}
 
+	rpcURL := os.Getenv("RPC_URL")
+	registryAddr := os.Getenv("FILE_REGISTRY_ADDRESS")
+	vaultAddr := os.Getenv("CRYPTO_VAULT_ADDRESS")
+
+	targetFileID := body.FileID
+	if targetFileID == "" && dbFound {
+		targetFileID = record.FileID
+	}
+
+	chainResult, onChainHash, usedContract := verifyOnBlockchain(rpcURL, vaultAddr, registryAddr, targetFileID, newHash, &record, dbFound)
+
 	var finalStatus, message string
 	isMatch := false
 	switch {
-	case !dbFound:
-		finalStatus = "NOT_REGISTERED"
-		message = "🚫 File not found in registry"
-	case record.IsRevoked:
+	case record.IsRevoked || chainResult.State == utils.REVOKED:
 		finalStatus = "REVOKED"
-		message = "🔒 File has been revoked"
-	case newHash == dbHash:
+		chainResult.State = utils.REVOKED
+		message = "File has been revoked on the blockchain"
+	case chainResult.State == utils.ISSUER_INACTIVE:
+		finalStatus = "ISSUER_INACTIVE"
+		message = "Issuer Inactive — institutional issuer is no longer approved on-chain"
+	case chainResult.State == utils.VERIFIED:
 		finalStatus = "VERIFIED"
 		isMatch = true
-		message = "✅ File authentic — hash matches registry"
-	default:
+		if record.RegistrationMode == "institutional" || record.IsIssuerCert {
+			message = "Institution Verified — hash matches approved institutional certificate"
+		} else {
+			message = "Self-Registered — hash matches personal on-chain registration"
+		}
+	case chainResult.State == utils.HASH_MISMATCH:
 		finalStatus = "HASH_MISMATCH"
-		isMatch = false
-		message = "❌ Hash does not match registered record"
+		message = "Modified Document — hash does not match blockchain-registered hash"
+	case chainResult.State == utils.NETWORK_UNAVAILABLE:
+		finalStatus = "NETWORK_UNAVAILABLE"
+		message = "Blockchain Verification Unavailable — RPC node unreachable"
+	case chainResult.State == utils.PENDING:
+		finalStatus = "PENDING"
+		message = "Pending Confirmation — transaction awaiting block confirmation"
+	case chainResult.State == utils.REGISTRATION_FAILED:
+		finalStatus = "REGISTRATION_FAILED"
+		message = "Registration Failed — document was not sealed on the blockchain"
+	default:
+		finalStatus = "NOT_REGISTERED"
+		chainResult.State = utils.NOT_REGISTERED
+		message = "Not Registered on Blockchain"
+	}
+
+	authoritativeHash := onChainHash
+	if authoritativeHash == "" {
+		authoritativeHash = dbHash
 	}
 
 	_ = wallet
 	c.JSON(http.StatusOK, gin.H{
-		"success":      true,
-		"mode":         "private",
-		"status":       finalStatus,
-		"isMatch":      isMatch,
-		"currentHash":  newHash,
-		"originalHash": dbHash,
-		"fileId":       record.FileID,
-		"filename":     record.Filename,
-		"message":      message,
+		"success":         true,
+		"mode":            "private",
+		"status":          finalStatus,
+		"chainState":      string(chainResult.State),
+		"chainVerified":   chainResult.State == utils.VERIFIED,
+		"isMatch":         isMatch,
+		"currentHash":     newHash,
+		"originalHash":    authoritativeHash,
+		"blockchainHash":  onChainHash,
+		"fileId":          targetFileID,
+		"filename":        record.Filename,
+		"txHash":          record.TxHash,
+		"blockNumber":     record.ChainBlockNumber,
+		"chainTimestamp":  chainResult.Timestamp,
+		"chainOwner":      chainResult.Owner,
+		"contractAddress":  usedContract,
+		"network":          chainResult.Network,
+		"registryVersion":  record.RegistryVersion,
+		"registrationMode": record.RegistrationMode,
+		"proofId":          record.ProofID,
+		"issuerActive":     record.IssuerActive,
+		"message":         message,
 	})
+}
+
+// verifyOnBlockchain retrieves the authoritative on-chain record without ever
+// substituting database-only verification. Supports V2 (DataProofRegistryV2) and V1 (CryptoVault/FileRegistry).
+func verifyOnBlockchain(rpcURL, vaultAddr, registryAddr, fileID, currentHash string, record *models.FileRecord, dbFound bool) (*utils.ChainVerificationResult, string, string) {
+	netName := utils.NetworkNameFromEnv()
+	res := &utils.ChainVerificationResult{
+		State:   utils.NOT_REGISTERED,
+		Network: netName,
+	}
+
+	v2Addr := os.Getenv("REGISTRY_V2_ADDRESS")
+	if v2Addr == "" && strings.EqualFold(record.RegistryVersion, "v2") {
+		v2Addr = record.ContractAddress
+	}
+
+	if rpcURL == "" || (vaultAddr == "" && registryAddr == "" && v2Addr == "") {
+		res.State = utils.NETWORK_UNAVAILABLE
+		res.Error = "RPC_URL or contract address not configured"
+		return res, "", ""
+	}
+
+	normalizedCurrent := strings.ToLower(strings.TrimPrefix(currentHash, "0x"))
+
+	// 0. Check DataProofRegistryV2 when record is V2 or REGISTRY_V2_ADDRESS is configured
+	if v2Addr != "" && (strings.EqualFold(record.RegistryVersion, "v2") || record.ProofID != "" || vaultAddr == "") {
+		v2Reader, err := utils.NewRegistryV2Reader(rpcURL, v2Addr)
+		if err != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("V2 RPC connection failed: %v", err)
+			return res, "", v2Addr
+		}
+		defer v2Reader.Close()
+
+		var proof *utils.V2ProofResult
+		var vErr error
+		if record.ProofID != "" {
+			proof, vErr = v2Reader.VerifyProof(record.ProofID)
+		} else if fileID != "" {
+			registrant := record.RegistrantAddress
+			if registrant == "" {
+				registrant = record.WalletAddress
+			}
+			if registrant != "" {
+				var modeInt uint8
+				if strings.EqualFold(record.RegistrationMode, "institutional") || record.IsIssuerCert {
+					modeInt = 1
+				}
+				proof, vErr = v2Reader.GetProofByFileIdAndRegistrant(fileID, registrant, modeInt)
+			}
+		}
+		if vErr != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("V2 RPC call failed: %v", vErr)
+			return res, "", v2Addr
+		}
+		if proof != nil && proof.Exists {
+			res.Exists = true
+			res.Owner = proof.Registrant
+			res.Timestamp = proof.Timestamp
+			res.Network = netName
+			record.ProofID = proof.ProofID
+			record.RegistryVersion = "v2"
+			record.ContractAddress = v2Addr
+			if proof.Mode == 1 {
+				record.RegistrationMode = "institutional"
+				record.IsIssuerCert = true
+			} else {
+				record.RegistrationMode = "personal"
+				record.IsIssuerCert = false
+			}
+			record.IssuerActive = proof.IssuerActive
+			if proof.Revoked {
+				res.State = utils.REVOKED
+				res.Valid = false
+			} else if proof.DocHash != normalizedCurrent {
+				res.State = utils.HASH_MISMATCH
+				res.Valid = false
+			} else if proof.Mode == 1 && !proof.IssuerActive {
+				res.State = utils.ISSUER_INACTIVE
+				res.Valid = false
+			} else {
+				res.State = utils.VERIFIED
+				res.Valid = true
+			}
+			return res, proof.DocHash, v2Addr
+		}
+	}
+
+	// 1. Prefer CryptoVault V1 authoritative lookup when fileID and vaultAddr are available
+	if vaultAddr != "" && fileID != "" {
+		vaultReader, err := utils.NewCryptoVaultReader(rpcURL, vaultAddr)
+		if err != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("RPC connection failed: %v", err)
+			return res, "", vaultAddr
+		}
+		defer vaultReader.Close()
+
+		exists, isMatch, onChainHash, isRevoked, owner, ts, err := vaultReader.VerifyFileOnCryptoVault(fileID, currentHash)
+		if err != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("CryptoVault RPC failed: %v", err)
+			return res, "", vaultAddr
+		}
+
+		if exists {
+			res.Exists = true
+			res.Owner = owner
+			res.Timestamp = ts
+			res.Network = netName
+			if isRevoked {
+				res.State = utils.REVOKED
+				res.Valid = false
+			} else if isMatch {
+				res.State = utils.VERIFIED
+				res.Valid = true
+			} else {
+				res.State = utils.HASH_MISMATCH
+				res.Valid = false
+			}
+			return res, onChainHash, vaultAddr
+		}
+	}
+
+	// 2. Fallback to FileRegistry lookup by hash
+	if registryAddr != "" {
+		reader, err := utils.NewFileRegistryReader(rpcURL, registryAddr)
+		if err != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("RPC connection failed: %v", err)
+			return res, "", registryAddr
+		}
+		defer reader.Close()
+
+		cvResult, err := reader.VerifyHash(currentHash)
+		if err != nil {
+			res.State = utils.NETWORK_UNAVAILABLE
+			res.Error = fmt.Sprintf("FileRegistry RPC failed: %v", err)
+			return res, "", registryAddr
+		}
+		cvResult.Network = netName
+		if cvResult.Exists && cvResult.Valid {
+			return cvResult, currentHash, registryAddr
+		}
+		if cvResult.State == utils.NETWORK_UNAVAILABLE {
+			return cvResult, "", registryAddr
+		}
+	}
+
+	// 3. Not found on-chain: distinguish PENDING / REGISTRATION_FAILED / NOT_REGISTERED
+	if dbFound {
+		if strings.EqualFold(record.ChainStatus, string(utils.REGISTRATION_FAILED)) {
+			res.State = utils.REGISTRATION_FAILED
+			res.Error = record.ChainError
+			return res, "", vaultAddr
+		}
+		if record.TxHash != "" && strings.HasPrefix(record.TxHash, "0x") &&
+			(strings.EqualFold(record.ChainStatus, string(utils.PENDING)) || strings.EqualFold(record.Status, "pending")) {
+			res.State = utils.PENDING
+			res.TxHash = record.TxHash
+			return res, "", vaultAddr
+		}
+	}
+
+	res.State = utils.NOT_REGISTERED
+	return res, "", vaultAddr
 }
 // diffToJSON converts a gin.H diff result to JSON string for storage.
 func diffToJSON(diffResult gin.H) string {
@@ -710,6 +774,33 @@ func generateFileDiffFromIPFS(record models.FileRecord, currentBytes []byte, fil
 			"currentLines":  len(currLines),
 		},
 	}
+}
+
+func queryDocumentRecord(ctx context.Context, whereClause string, record *models.FileRecord, sharedWith *[]string, args ...interface{}) error {
+	query := `SELECT id, file_id, COALESCE(public_id, ''), filename, COALESCE(file_extension, ''), original_hash,
+		COALESCE(encrypted_url, ''), COALESCE(ipfs_cid, ''), file_size, COALESCE(mime_type, ''), COALESCE(backup_path, ''), COALESCE(vault_path, ''),
+		COALESCE(tampered_path, ''), COALESCE(tampered_cid, ''), COALESCE(extracted_text, ''), COALESCE(tampered_text, ''), wallet_address,
+		COALESCE(tx_hash, ''), block_number, status, is_revoked, is_archived, archived_at,
+		visibility, shared_with, expiry_date, version, uploaded_at, verified_at,
+		updated_at, COALESCE(chain_status, ''), COALESCE(chain_owner, ''), COALESCE(chain_signer, ''), chain_timestamp,
+		COALESCE(chain_ipfs_cid, ''), chain_block_number, COALESCE(chain_block_hash, ''), COALESCE(chain_tx_hash, ''),
+		chain_verified_at, COALESCE(chain_error, ''), is_issuer_cert, COALESCE(issuer_address, ''), COALESCE(issuer_name, ''),
+		self_registered, COALESCE(registry_version, 'v1'), chain_id, COALESCE(contract_address, ''),
+		COALESCE(proof_id, ''), COALESCE(registrant_address, ''), COALESCE(registration_mode, 'personal'), issuer_active,
+		created_at
+	 FROM documents WHERE ` + whereClause + ` LIMIT 1`
+	return database.QueryRow(ctx, query, args...).Scan(
+		&record.ID, &record.FileID, &record.PublicID, &record.Filename, &record.FileExtension, &record.OriginalHash,
+		&record.EncryptedURL, &record.IpfsCID, &record.FileSize, &record.MimeType, &record.BackupPath, &record.VaultPath,
+		&record.TamperedPath, &record.TamperedCID, &record.ExtractedText, &record.TamperedText, &record.WalletAddress,
+		&record.TxHash, &record.BlockNumber, &record.Status, &record.IsRevoked, &record.IsArchived, &record.ArchivedAt,
+		&record.Visibility, sharedWith, &record.ExpiryDate, &record.Version, &record.UploadedAt, &record.VerifiedAt,
+		&record.UpdatedAt, &record.ChainStatus, &record.ChainOwner, &record.ChainSigner, &record.ChainTimestamp,
+		&record.ChainIPFSCID, &record.ChainBlockNumber, &record.ChainBlockHash, &record.ChainTxHash,
+		&record.ChainVerifiedAt, &record.ChainError, &record.IsIssuerCert, &record.IssuerAddress, &record.IssuerName,
+		&record.SelfRegistered, &record.RegistryVersion, &record.ChainID, &record.ContractAddress,
+		&record.ProofID, &record.RegistrantAddress, &record.RegistrationMode, &record.IssuerActive,
+		&record.CreatedAt)
 }
 
 func splitTextLines(text string) []string {

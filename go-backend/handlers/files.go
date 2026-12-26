@@ -364,6 +364,8 @@ func UpdateTxHash(c *gin.Context) {
 	var body struct {
 		TxHash      string `json:"txHash"`
 		BlockNumber uint64 `json:"blockNumber"`
+		ChainStatus string `json:"chainStatus"`
+		ChainError  string `json:"chainError"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
@@ -378,10 +380,10 @@ func UpdateTxHash(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var exists bool
-	err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM documents WHERE file_id = $1 AND wallet_address = $2)`,
-		fileID, wallet).Scan(&exists)
-	if err != nil || !exists {
+	var currentChainStatus string
+	err := database.QueryRow(ctx, `SELECT COALESCE(chain_status, '') FROM documents WHERE file_id = $1 AND wallet_address = $2`,
+		fileID, wallet).Scan(&currentChainStatus)
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "File not found or access denied"})
 		return
 	}
@@ -392,6 +394,10 @@ func UpdateTxHash(c *gin.Context) {
 			`UPDATE documents SET tx_hash = $1, block_number = $2, status = $3,
 				chain_status = $4, updated_at = $5 WHERE file_id = $6`,
 			body.TxHash, body.BlockNumber, "pending", string(utils.PENDING), now, fileID)
+	} else if body.ChainStatus == string(utils.REGISTRATION_FAILED) && currentChainStatus != string(utils.VERIFIED) {
+		err = database.Exec(ctx,
+			`UPDATE documents SET status = $1, chain_status = $2, chain_error = $3, updated_at = $4 WHERE file_id = $5`,
+			"pending", string(utils.REGISTRATION_FAILED), body.ChainError, now, fileID)
 	} else {
 		err = database.Exec(ctx,
 			`UPDATE documents SET block_number = $1, updated_at = $2 WHERE file_id = $3`,

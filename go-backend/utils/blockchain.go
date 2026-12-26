@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -34,7 +35,35 @@ const (
 	UNVERIFIED ChainVerificationState = "UNVERIFIED"
 	// NETWORK_UNAVAILABLE — RPC call failed; blockchain could not be consulted
 	NETWORK_UNAVAILABLE ChainVerificationState = "NETWORK_UNAVAILABLE"
+	// REGISTRATION_FAILED — on-chain registration failed or was rejected
+	REGISTRATION_FAILED ChainVerificationState = "REGISTRATION_FAILED"
+	// ISSUER_INACTIVE — institutional certificate whose issuer is no longer active
+	ISSUER_INACTIVE ChainVerificationState = "ISSUER_INACTIVE"
 )
+
+// isContractRevertError distinguishes an EVM contract revert from an RPC/network error.
+func isContractRevertError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "revert") ||
+		strings.Contains(msg, "file not found") ||
+		strings.Contains(msg, "file revoked") ||
+		strings.Contains(msg, "execution reverted")
+}
+
+// NetworkNameFromEnv returns a human-readable network label based on CHAIN_ID.
+func NetworkNameFromEnv() string {
+	switch strings.TrimSpace(os.Getenv("CHAIN_ID")) {
+	case "31337":
+		return "Hardhat Localhost (31337)"
+	case "11155111", "":
+		return "Ethereum Sepolia Testnet"
+	default:
+		return "Ethereum Network (" + strings.TrimSpace(os.Getenv("CHAIN_ID")) + ")"
+	}
+}
 
 // ChainVerificationResult holds the complete on-chain verification outcome.
 type ChainVerificationResult struct {
@@ -87,7 +116,7 @@ func NewFileRegistryReader(rpcURL, contractAddrStr string) (*FileRegistryReader,
 	}
 
 	var contractABI abi.ABI
-	if err := json.Unmarshal(abiData, &contractABI); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(abiData, []byte("\xef\xbb\xbf")), &contractABI); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("failed to parse FileRegistry ABI: %w", err)
 	}
@@ -223,7 +252,7 @@ func NewCryptoVaultReader(rpcURL, contractAddrStr string) (*CryptoVaultReader, e
 	}
 
 	var contractABI abi.ABI
-	if err := json.Unmarshal(abiData, &contractABI); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(abiData, []byte("\xef\xbb\xbf")), &contractABI); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("failed to parse CryptoVault ABI: %w", err)
 	}
@@ -243,74 +272,104 @@ func (r *CryptoVaultReader) Close() {
 }
 
 // GetFile retrieves a file record from CryptoVault by fileId.
-func (r *CryptoVaultReader) GetFile(fileID string) (exists bool, fileHash string, isRevoked bool, owner string, err error) {
+// Distinguishes contract "File not found" reverts from RPC/network errors.
+func (r *CryptoVaultReader) GetFile(fileID string) (exists bool, fileHash string, isRevoked bool, owner string, timestamp uint64, err error) {
 	data, err := r.contractABI.Pack("getFile", fileID)
 	if err != nil {
-		return false, "", false, "", fmt.Errorf("failed to pack getFile: %w", err)
+		return false, "", false, "", 0, fmt.Errorf("failed to pack getFile: %w", err)
 	}
 
-	result, err := r.client.CallContract(context.Background(), ethereum.CallMsg{
+	ctx, cancel := WithRPCTimeout(10 * time.Second)
+	defer cancel()
+
+	result, err := r.client.CallContract(ctx, ethereum.CallMsg{
 		To:   &r.contractAddr,
 		Data: data,
 	}, nil)
 	if err != nil {
-		// Contract call reverted — file likely doesn't exist
-		return false, "", false, "", nil
+		if isContractRevertError(err) {
+			// Contract reverted with "File not found"
+			return false, "", false, "", 0, nil
+		}
+		return false, "", false, "", 0, fmt.Errorf("RPC call failed: %w", err)
 	}
 
 	unpacked, err := r.contractABI.Unpack("getFile", result)
 	if err != nil {
-		return false, "", false, "", fmt.Errorf("failed to unpack getFile: %w", err)
+		return false, "", false, "", 0, fmt.Errorf("failed to unpack getFile: %w", err)
 	}
 
-	// Returns: (fileId, filename, fileHash, ipfsCID, fileSize, timestamp, owner, isRevoked)
+	// Returns: (fileId, filename, fileHash, ipfsCID, fileSize, timestamp, owner, isRevoked, isIssuerCert, issuerAddress)
 	if len(unpacked) >= 8 {
 		fileHash, _ = unpacked[2].(string)
+		if tsBig, ok := unpacked[5].(*big.Int); ok && tsBig != nil {
+			timestamp = tsBig.Uint64()
+		}
 		ownerAddr, _ := unpacked[6].(common.Address)
 		isRevoked, _ = unpacked[7].(bool)
-		return true, fileHash, isRevoked, strings.ToLower(ownerAddr.Hex()), nil
+		return true, strings.ToLower(strings.TrimPrefix(fileHash, "0x")), isRevoked, strings.ToLower(ownerAddr.Hex()), timestamp, nil
 	}
 
-	return false, "", false, "", nil
+	return false, "", false, "", 0, nil
 }
 
-// VerifyFileOnCryptoVault checks whether a file's current hash matches the on-chain sealed hash.
-// Returns isMatch and the on-chain fileHash if the file exists.
-func (r *CryptoVaultReader) VerifyFileOnCryptoVault(fileID, currentHash string) (exists bool, isMatch bool, onChainHash string, isRevoked bool, err error) {
-	// quickVerify is a view function — use it instead of state-changing verifyFile
-	qvData, err := r.contractABI.Pack("quickVerify", fileID, currentHash)
+// TransactionReceipt returns the receipt for a transaction hash.
+func (r *CryptoVaultReader) TransactionReceipt(txHash common.Hash) (*types.Receipt, error) {
+	ctx, cancel := WithRPCTimeout(10 * time.Second)
+	defer cancel()
+	return r.client.TransactionReceipt(ctx, txHash)
+}
+
+// ValidateBlockchainStartup verifies at startup that the configured RPC node
+// matches expectedChainID and that contractAddr has deployed bytecode.
+// Returns (reachable, error). If RPC is unreachable, reachable is false.
+func ValidateBlockchainStartup(rpcURL, contractAddrStr string, expectedChainID uint64) (bool, error) {
+	if rpcURL == "" {
+		return false, fmt.Errorf("RPC_URL is not configured")
+	}
+	client, err := ethclient.Dial(rpcURL)
 	if err != nil {
-		return false, false, "", false, fmt.Errorf("failed to pack quickVerify: %w", err)
+		return false, fmt.Errorf("RPC dial failed: %w", err)
+	}
+	defer client.Close()
+
+	ctx, cancel := WithRPCTimeout(8 * time.Second)
+	defer cancel()
+
+	chainID, err := client.ChainID(ctx)
+	if err != nil {
+		return false, fmt.Errorf("RPC eth_chainId failed: %w", err)
+	}
+	if expectedChainID > 0 && chainID.Uint64() != expectedChainID {
+		return true, fmt.Errorf("RPC chainId mismatch: expected %d, got %d", expectedChainID, chainID.Uint64())
 	}
 
-	result, err := r.client.CallContract(context.Background(), ethereum.CallMsg{
-		To:   &r.contractAddr,
-		Data: qvData,
-	}, nil)
-	if err != nil {
-		// Call reverted — file not found or revoked
-		// Try getFile to determine if file exists and is revoked
-		exists, fileHash, revoked, _, gErr := r.GetFile(fileID)
-		if gErr != nil || !exists {
-			return false, false, "", false, nil
+	if contractAddrStr != "" {
+		code, err := client.CodeAt(ctx, common.HexToAddress(contractAddrStr), nil)
+		if err != nil {
+			return false, fmt.Errorf("RPC eth_getCode failed: %w", err)
 		}
-		return true, false, fileHash, revoked, nil
+		if len(code) == 0 {
+			return true, fmt.Errorf("no contract bytecode deployed at %s on chainId %d", contractAddrStr, chainID.Uint64())
+		}
 	}
 
-	// quickVerify returns (bool isMatch)
-	unpacked, err := r.contractABI.Unpack("quickVerify", result)
-	if err != nil {
-		return false, false, "", false, fmt.Errorf("failed to unpack quickVerify: %w", err)
-	}
-	match, _ := unpacked[0].(bool)
+	return true, nil
+}
 
-	// Get additional info from getFile
-	exists, fileHash, revoked, _, gErr := r.GetFile(fileID)
-	if gErr != nil || !exists {
-		return true, match, "", false, nil
+// VerifyFileOnCryptoVault retrieves the authoritative on-chain record for fileID
+// and compares currentHash against the on-chain fileHash.
+func (r *CryptoVaultReader) VerifyFileOnCryptoVault(fileID, currentHash string) (exists bool, isMatch bool, onChainHash string, isRevoked bool, owner string, timestamp uint64, err error) {
+	exists, fileHash, revoked, recOwner, ts, gErr := r.GetFile(fileID)
+	if gErr != nil {
+		return false, false, "", false, "", 0, gErr
 	}
-
-	return true, match, fileHash, revoked, nil
+	if !exists {
+		return false, false, "", false, "", 0, nil
+	}
+	normalizedCurrent := strings.ToLower(strings.TrimPrefix(currentHash, "0x"))
+	match := !revoked && fileHash != "" && fileHash == normalizedCurrent
+	return true, match, fileHash, revoked, recOwner, ts, nil
 }
 
 // TimeoutDialContext creates a context with timeout for RPC calls.
@@ -346,7 +405,7 @@ func NewMerkleBatchReader(rpcURL, contractAddrStr string) (*MerkleBatchReader, e
 	}
 
 	var contractABI abi.ABI
-	if err := json.Unmarshal(abiData, &contractABI); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(abiData, []byte("\xef\xbb\xbf")), &contractABI); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("failed to parse MerkleBatchRegistry ABI: %w", err)
 	}
@@ -448,4 +507,260 @@ func (r *MerkleBatchReader) IsAuthorizedIssuer(addr string) (bool, error) {
 // TransactionReceipt returns the receipt for a transaction hash.
 func (r *MerkleBatchReader) TransactionReceipt(txHash common.Hash) (*types.Receipt, error) {
 	return r.client.TransactionReceipt(context.Background(), txHash)
+}
+
+// ─── DataProofRegistryV2Reader ───────────────────────────────────────
+
+// V2ProofResult holds an authoritative proof record read from DataProofRegistryV2.
+type V2ProofResult struct {
+	Exists       bool
+	ProofID      string
+	DocHash      string
+	Registrant   string
+	Issuer       string
+	Mode         uint8 // 0 = PERSONAL, 1 = INSTITUTIONAL
+	Revoked      bool
+	IssuerActive bool
+	Timestamp    uint64
+	FileID       string
+	IPFSCID      string
+}
+
+// RegistryV2Reader provides read-only access to DataProofRegistryV2.
+type RegistryV2Reader struct {
+	client       *ethclient.Client
+	contractABI  abi.ABI
+	contractAddr common.Address
+}
+
+// NewRegistryV2Reader creates a reader for DataProofRegistryV2.
+func NewRegistryV2Reader(rpcURL, contractAddrStr string) (*RegistryV2Reader, error) {
+	if rpcURL == "" {
+		return nil, fmt.Errorf("RPC_URL is required")
+	}
+	if contractAddrStr == "" {
+		return nil, fmt.Errorf("REGISTRY_V2_ADDRESS is required")
+	}
+	client, err := ethclient.Dial(rpcURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to Ethereum RPC: %w", err)
+	}
+	abiData, err := os.ReadFile("abi/DataProofRegistryV2.json")
+	if err != nil {
+		client.Close()
+		return nil, fmt.Errorf("failed to read DataProofRegistryV2 ABI: %w", err)
+	}
+	var contractABI abi.ABI
+	if err := json.Unmarshal(bytes.TrimPrefix(abiData, []byte("\xef\xbb\xbf")), &contractABI); err != nil {
+		client.Close()
+		return nil, fmt.Errorf("failed to parse DataProofRegistryV2 ABI: %w", err)
+	}
+	return &RegistryV2Reader{
+		client:       client,
+		contractABI:  contractABI,
+		contractAddr: common.HexToAddress(contractAddrStr),
+	}, nil
+}
+
+// Close releases the RPC client connection.
+func (r *RegistryV2Reader) Close() {
+	if r.client != nil {
+		r.client.Close()
+	}
+}
+
+// VerifyProof reads an authoritative proof record from DataProofRegistryV2 by proofId.
+func (r *RegistryV2Reader) VerifyProof(proofID string) (*V2ProofResult, error) {
+	data, err := r.contractABI.Pack("verifyProof", common.HexToHash(proofID))
+	if err != nil {
+		return nil, fmt.Errorf("failed to pack verifyProof: %w", err)
+	}
+	ctx, cancel := WithRPCTimeout(10 * time.Second)
+	defer cancel()
+
+	raw, err := r.client.CallContract(ctx, ethereum.CallMsg{
+		To:   &r.contractAddr,
+		Data: data,
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("verifyProof RPC call failed: %w", err)
+	}
+	unpacked, err := r.contractABI.Unpack("verifyProof", raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack verifyProof: %w", err)
+	}
+	if len(unpacked) < 10 {
+		return nil, fmt.Errorf("unexpected verifyProof result length: %d", len(unpacked))
+	}
+
+	exists, _ := unpacked[0].(bool)
+	if !exists {
+		return &V2ProofResult{Exists: false, ProofID: strings.ToLower(proofID)}, nil
+	}
+	docHashBytes, _ := unpacked[1].([32]byte)
+	regAddr, _ := unpacked[2].(common.Address)
+	issAddr, _ := unpacked[3].(common.Address)
+	mode, _ := unpacked[4].(uint8)
+	revoked, _ := unpacked[5].(bool)
+	issuerActive, _ := unpacked[6].(bool)
+	var ts uint64
+	if tsBig, ok := unpacked[7].(*big.Int); ok && tsBig != nil {
+		ts = tsBig.Uint64()
+	}
+	fid, _ := unpacked[8].(string)
+	cid, _ := unpacked[9].(string)
+
+	return &V2ProofResult{
+		Exists:       true,
+		ProofID:      strings.ToLower(proofID),
+		DocHash:      strings.ToLower(common.Bytes2Hex(docHashBytes[:])),
+		Registrant:   strings.ToLower(regAddr.Hex()),
+		Issuer:       strings.ToLower(issAddr.Hex()),
+		Mode:         mode,
+		Revoked:      revoked,
+		IssuerActive: issuerActive,
+		Timestamp:    ts,
+		FileID:       fid,
+		IPFSCID:      cid,
+	}, nil
+}
+
+// GetProofByFileId reads a V2 proof record by global fileId (legacy fallback only).
+func (r *RegistryV2Reader) GetProofByFileId(fileID string) (*V2ProofResult, error) {
+	return r.callFileIdLookup("getProofByFileId", fileID, fileID)
+}
+
+// GetProofByFileIdAndRegistrant reads an authoritative V2 proof record scoped by
+// fileId, registrant wallet, and registration mode (0 = personal, 1 = institutional).
+func (r *RegistryV2Reader) GetProofByFileIdAndRegistrant(fileID, registrant string, mode uint8) (*V2ProofResult, error) {
+	return r.callFileIdLookup("getProofByFileIdAndRegistrant", fileID, fileID, common.HexToAddress(registrant), mode)
+}
+
+func (r *RegistryV2Reader) callFileIdLookup(method, fileID string, args ...interface{}) (*V2ProofResult, error) {
+	data, err := r.contractABI.Pack(method, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to pack %s: %w", method, err)
+	}
+	ctx, cancel := WithRPCTimeout(10 * time.Second)
+	defer cancel()
+
+	raw, err := r.client.CallContract(ctx, ethereum.CallMsg{
+		To:   &r.contractAddr,
+		Data: data,
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s RPC call failed: %w", method, err)
+	}
+	unpacked, err := r.contractABI.Unpack(method, raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack %s: %w", method, err)
+	}
+	if len(unpacked) < 9 {
+		return nil, fmt.Errorf("unexpected %s result length: %d", method, len(unpacked))
+	}
+
+	pidBytes, _ := unpacked[0].([32]byte)
+	pidHex := "0x" + strings.ToLower(common.Bytes2Hex(pidBytes[:]))
+	if pidBytes == ([32]byte{}) {
+		return &V2ProofResult{Exists: false}, nil
+	}
+	docHashBytes, _ := unpacked[1].([32]byte)
+	regAddr, _ := unpacked[2].(common.Address)
+	issAddr, _ := unpacked[3].(common.Address)
+	modeOut, _ := unpacked[4].(uint8)
+	revoked, _ := unpacked[5].(bool)
+	issuerActive, _ := unpacked[6].(bool)
+	var ts uint64
+	if tsBig, ok := unpacked[7].(*big.Int); ok && tsBig != nil {
+		ts = tsBig.Uint64()
+	}
+	cid, _ := unpacked[8].(string)
+
+	return &V2ProofResult{
+		Exists:       true,
+		ProofID:      pidHex,
+		DocHash:      strings.ToLower(common.Bytes2Hex(docHashBytes[:])),
+		Registrant:   strings.ToLower(regAddr.Hex()),
+		Issuer:       strings.ToLower(issAddr.Hex()),
+		Mode:         modeOut,
+		Revoked:      revoked,
+		IssuerActive: issuerActive,
+		Timestamp:    ts,
+		FileID:       fileID,
+		IPFSCID:      cid,
+	}, nil
+}
+
+// VerifyReceiptAndRegistration verifies tx receipt status, contract address,
+// transaction sender, emitted DocumentRegistered event, and independent verifyProof read-back.
+func (r *RegistryV2Reader) VerifyReceiptAndRegistration(
+	txHash common.Hash,
+	expectedSender string,
+	expectedDocHash string,
+) (*V2ProofResult, uint64, error) {
+	ctx, cancel := WithRPCTimeout(10 * time.Second)
+	defer cancel()
+
+	receipt, err := r.client.TransactionReceipt(ctx, txHash)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to fetch transaction receipt: %w", err)
+	}
+	if receipt == nil {
+		return nil, 0, fmt.Errorf("transaction receipt not found (pending)")
+	}
+	if receipt.Status != 1 {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("transaction reverted on-chain (status=%d)", receipt.Status)
+	}
+
+	tx, _, err := r.client.TransactionByHash(ctx, txHash)
+	if err != nil {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("failed to fetch transaction: %w", err)
+	}
+	if tx.To() == nil || !strings.EqualFold(tx.To().Hex(), r.contractAddr.Hex()) {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("transaction target contract mismatch")
+	}
+
+	signer := types.LatestSignerForChainID(tx.ChainId())
+	fromAddr, err := types.Sender(signer, tx)
+	if err != nil {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("failed to recover transaction sender: %w", err)
+	}
+	if expectedSender != "" && !strings.EqualFold(fromAddr.Hex(), expectedSender) {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("transaction sender %s does not match expected %s", fromAddr.Hex(), expectedSender)
+	}
+
+	eventSig := r.contractABI.Events["DocumentRegistered"].ID
+	var matchedProofID string
+	normalizedExpectedHash := strings.ToLower(strings.TrimPrefix(expectedDocHash, "0x"))
+
+	for _, lg := range receipt.Logs {
+		if !strings.EqualFold(lg.Address.Hex(), r.contractAddr.Hex()) || len(lg.Topics) < 4 {
+			continue
+		}
+		if lg.Topics[0] != eventSig {
+			continue
+		}
+		evProofID := strings.ToLower(lg.Topics[1].Hex())
+		evDocHash := strings.ToLower(strings.TrimPrefix(lg.Topics[2].Hex(), "0x"))
+		evRegistrant := strings.ToLower(common.BytesToAddress(lg.Topics[3].Bytes()).Hex())
+
+		if evDocHash == normalizedExpectedHash && strings.EqualFold(evRegistrant, fromAddr.Hex()) {
+			matchedProofID = evProofID
+			break
+		}
+	}
+
+	if matchedProofID == "" {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("DocumentRegistered event for expected hash/sender not found in receipt logs")
+	}
+
+	proof, err := r.VerifyProof(matchedProofID)
+	if err != nil {
+		return nil, receipt.BlockNumber.Uint64(), err
+	}
+	if !proof.Exists || proof.DocHash != normalizedExpectedHash {
+		return nil, receipt.BlockNumber.Uint64(), fmt.Errorf("independent contract read-back failed for proofId %s", matchedProofID)
+	}
+
+	return proof, receipt.BlockNumber.Uint64(), nil
 }

@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────
 import axios from 'axios';
 
-const BASE_URL = (process.env.REACT_APP_API_URL || "http://localhost:5000").replace(/\/api\/?$/, '');
+const BASE_URL = (process.env.REACT_APP_API_URL || "http://localhost:5001").replace(/\/api\/?$/, '');
 const API_URL = BASE_URL + '/api';
 
 const TOKEN_KEY = 'dp_token';
@@ -60,7 +60,7 @@ apiClient.interceptors.response.use(
 // ─────────────────────────────────────────
 // 1. UPLOAD FILE
 // ─────────────────────────────────────────
-export const uploadFile = async (file, wallet, expiry, parentId, note, fileHash) => {
+export const uploadFile = async (file, wallet, expiry, parentId, note, fileHash, extra = {}) => {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("wallet", (wallet || "").toLowerCase());
@@ -68,6 +68,10 @@ export const uploadFile = async (file, wallet, expiry, parentId, note, fileHash)
   if (parentId) formData.append("parentFileId", parentId);
   if (note) formData.append("versionNote", note);
   if (fileHash) formData.append("fileHash", fileHash);
+  if (extra.registrationMode) formData.append("registrationMode", extra.registrationMode);
+  if (extra.registryVersion) formData.append("registryVersion", extra.registryVersion);
+  if (extra.certificateId) formData.append("certificateId", extra.certificateId);
+  if (extra.recipientAddress) formData.append("recipientAddress", extra.recipientAddress);
 
   const res = await apiClient.post(`/upload`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -87,6 +91,26 @@ export const verifyFile = async (file, fileId, wallet) => {
   const res = await apiClient.post(`/verify`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
+  return res.data;
+};
+
+export const sealTransaction = async (fileId, txHash, chainId) => {
+  const res = await apiClient.post(`/seal`, { fileId, txHash, chainId });
+  return res.data;
+};
+
+export const confirmTransaction = async (fileId, txHash, extra = {}) => {
+  const res = await apiClient.post(`/confirm-tx`, { fileId, txHash, ...extra });
+  return res.data;
+};
+
+export const updateFileTxStatus = async (fileId, payload) => {
+  const res = await apiClient.patch(`/files/${encodeURIComponent(fileId)}/tx`, payload);
+  return res.data;
+};
+
+export const verifyByHash = async (hash, fileId) => {
+  const res = await apiClient.post(`/verify-hash`, { hash, fileId: fileId || undefined });
   return res.data;
 };
 

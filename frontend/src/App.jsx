@@ -25,6 +25,8 @@ import {
   clearSession,
   logoutAPI,
 } from './utils/api';
+import { validateStartupConfig, validateBackendNetworkSync } from './utils/blockchain';
+import toast from 'react-hot-toast';
 
 const RefreshContext = React.createContext({ refreshKey: 0, triggerRefresh: () => {} });
 const useRefreshContext = () => React.useContext(RefreshContext);
@@ -141,6 +143,20 @@ const isPublicRoute = location.pathname.startsWith('/verify-public/');
       }
     }
     setLoading(false);
+
+    // Validate startup blockchain config & backend network sync
+    const cfgCheck = validateStartupConfig();
+    if (!cfgCheck.valid) {
+      console.error('[startup] Blockchain config error:', cfgCheck.issues.join('; '));
+      toast.error(cfgCheck.issues[0], { duration: 6000 });
+    } else {
+      validateBackendNetworkSync().then((sync) => {
+        if (!sync.synced && sync.reason) {
+          console.error('[startup] Backend network mismatch:', sync.reason);
+          toast.error(sync.reason, { duration: 8000 });
+        }
+      });
+    }
 
     if (window.ethereum) {
       const handleAccounts = (accs) => {

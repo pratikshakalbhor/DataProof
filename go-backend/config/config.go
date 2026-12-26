@@ -31,6 +31,7 @@ type Config struct {
 	RPCURL              string
 	FileRegistryAddress string
 	CryptoVaultAddress  string
+	RegistryV2Address   string
 	ChainID             uint64
 
 	// IPFS / Pinata
@@ -62,7 +63,7 @@ func Load() (*Config, error) {
 	// ── Server ──
 	cfg.Port = os.Getenv("PORT")
 	if cfg.Port == "" {
-		cfg.Port = "5000"
+		cfg.Port = "5001"
 	}
 	cfg.Env = os.Getenv("ENV")
 	if cfg.Env == "" {
@@ -127,6 +128,7 @@ func Load() (*Config, error) {
 	}
 	cfg.FileRegistryAddress = os.Getenv("FILE_REGISTRY_ADDRESS")
 	cfg.CryptoVaultAddress = os.Getenv("CRYPTO_VAULT_ADDRESS")
+	cfg.RegistryV2Address = os.Getenv("REGISTRY_V2_ADDRESS")
 	if cfg.RPCURL != "" {
 		if chainIDStr := os.Getenv("CHAIN_ID"); chainIDStr != "" {
 			if id, err := strconv.ParseUint(chainIDStr, 10, 64); err == nil {
@@ -274,6 +276,42 @@ func (c *Config) Validate() error {
 	if len(missing) > 0 {
 		return fmt.Errorf("missing required configuration: %s", strings.Join(missing, ", "))
 	}
+
+	// Database environment isolation
+	lowerDB := strings.ToLower(c.DATABASEURL)
+	isLocalDB := strings.Contains(lowerDB, "127.0.0.1") || strings.Contains(lowerDB, "localhost")
+	isNeonDB := strings.Contains(lowerDB, "neon.tech")
+	if c.IsLocal() && (isNeonDB || !isLocalDB) && os.Getenv("ALLOW_REMOTE_DB_IN_DEV") != "true" {
+		return fmt.Errorf("environment isolation error: local development mode cannot connect to remote/production database (%s)", redactURL(c.DATABASEURL))
+	}
+	if !c.IsLocal() && isLocalDB {
+		return fmt.Errorf("environment isolation error: production mode cannot use local database (%s)", redactURL(c.DATABASEURL))
+	}
+
+	// Blockchain network consistency validation
+	if c.RPCURL != "" {
+		lowerRPC := strings.ToLower(c.RPCURL)
+		isLocalRPC := strings.Contains(lowerRPC, "localhost") || strings.Contains(lowerRPC, "127.0.0.1")
+		if c.ChainID == 11155111 && isLocalRPC {
+			return fmt.Errorf("network mismatch: CHAIN_ID=11155111 (Sepolia) cannot use local RPC_URL (%s)", redactURL(c.RPCURL))
+		}
+		if c.ChainID == 31337 && !isLocalRPC {
+			return fmt.Errorf("network mismatch: CHAIN_ID=31337 (Hardhat) requires a local RPC_URL, got %s", redactURL(c.RPCURL))
+		}
+		if c.ChainID == 11155111 && strings.EqualFold(c.CryptoVaultAddress, "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512") {
+			return fmt.Errorf("network mismatch: CRYPTO_VAULT_ADDRESS is the local Hardhat deployment while CHAIN_ID=11155111 (Sepolia)")
+		}
+	}
+	if c.CryptoVaultAddress != "" && (!strings.HasPrefix(c.CryptoVaultAddress, "0x") || len(c.CryptoVaultAddress) != 42) {
+		return fmt.Errorf("invalid CRYPTO_VAULT_ADDRESS format: %s", c.CryptoVaultAddress)
+	}
+	if c.FileRegistryAddress != "" && (!strings.HasPrefix(c.FileRegistryAddress, "0x") || len(c.FileRegistryAddress) != 42) {
+		return fmt.Errorf("invalid FILE_REGISTRY_ADDRESS format: %s", c.FileRegistryAddress)
+	}
+	if c.RegistryV2Address != "" && (!strings.HasPrefix(c.RegistryV2Address, "0x") || len(c.RegistryV2Address) != 42) {
+		return fmt.Errorf("invalid REGISTRY_V2_ADDRESS format: %s", c.RegistryV2Address)
+	}
+
 	return nil
 }
 
@@ -291,8 +329,10 @@ func (c *Config) Redacted() map[string]string {
 		"database_url":     redactURL(c.DATABASEURL),
 		"db_name":          c.DBName,
 		"encryption_key":   "***REDACTED***",
-		"rpc_url":          redactURL(c.RPCURL),
-		"chain_id":         fmt.Sprintf("%d", c.ChainID),
+		"rpc_url":              redactURL(c.RPCURL),
+		"chain_id":             fmt.Sprintf("%d", c.ChainID),
+		"crypto_vault_address": c.CryptoVaultAddress,
+		"registry_v2_address":  c.RegistryV2Address,
 		"pinata_gateway":   c.PinataGateway,
 		"auth_domain":      c.AuthDomain,
 		"auth_scheme":      c.AuthScheme,

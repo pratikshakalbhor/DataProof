@@ -96,3 +96,62 @@ func TestRedactedConfig(t *testing.T) {
 		t.Error("Expected encryption key to be redacted")
 	}
 }
+
+func TestValidateBlockchainNetworkMismatch(t *testing.T) {
+	base := func() *Config {
+		return &Config{
+			DATABASEURL:   "postgres://user:pass@localhost:5432/test",
+			EncryptionKey: []byte("01234567890123456789012345678901"),
+			JWTSecret:     []byte("01234567890123456789012345678901"),
+			CORSOrigin:    "http://localhost:3000",
+			localEnv:      true,
+		}
+	}
+
+	c1 := base()
+	c1.ChainID = 11155111
+	c1.RPCURL = "http://localhost:8545"
+	if err := c1.Validate(); err == nil {
+		t.Error("Expected error when Sepolia ChainID uses localhost RPC")
+	}
+
+	c2 := base()
+	c2.ChainID = 11155111
+	c2.RPCURL = "https://ethereum-sepolia-rpc.publicnode.com"
+	c2.CryptoVaultAddress = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+	if err := c2.Validate(); err == nil {
+		t.Error("Expected error when Sepolia ChainID uses Hardhat CryptoVault address")
+	}
+
+	c3 := base()
+	c3.ChainID = 11155111
+	c3.RPCURL = "https://ethereum-sepolia-rpc.publicnode.com"
+	c3.CryptoVaultAddress = "0xB2882DB1A3eDe3342D277A6E3399afDE83150075"
+	if err := c3.Validate(); err != nil {
+		t.Fatalf("Expected valid Sepolia config to pass, got: %v", err)
+	}
+}
+
+func TestValidateDatabaseEnvironmentIsolation(t *testing.T) {
+	cLocalNeon := &Config{
+		DATABASEURL:   "postgres://user:pass@ep-test.neon.tech/neondb?sslmode=require",
+		EncryptionKey: []byte("01234567890123456789012345678901"),
+		JWTSecret:     []byte("01234567890123456789012345678901"),
+		CORSOrigin:    "http://localhost:3000",
+		localEnv:      true,
+	}
+	if err := cLocalNeon.Validate(); err == nil {
+		t.Error("Expected error when local dev connects to Neon database")
+	}
+
+	cProdLocal := &Config{
+		DATABASEURL:   "postgres://dataproof:pass@127.0.0.1:5433/dataproof_dev?sslmode=disable",
+		EncryptionKey: []byte("01234567890123456789012345678901"),
+		JWTSecret:     []byte("01234567890123456789012345678901"),
+		CORSOrigin:    "https://dataproof.example.com",
+		localEnv:      false,
+	}
+	if err := cProdLocal.Validate(); err == nil {
+		t.Error("Expected error when production mode uses local database")
+	}
+}

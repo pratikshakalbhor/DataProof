@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import '../styles/ForensicModal.css';
 import { apiClient, downloadModifiedFile } from '../utils/api';
+import { getTxUrl, getNetworkConfig, getContractConfig } from '../utils/blockchain';
 
 // ── Risk Ring ─────────────────────────────────────────────────
 function RiskRing({ score, level }) {
@@ -893,20 +894,23 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                       File Intelligence Report
                     </div>
                     {[
-                      {label:'File ID',       val: data.fileId},
-                      {label:'Filename',      val: data.fileName},
-                      {label:'MIME Type',     val: data.mimeType},
-                      {label:'File Size',     val: data.fileSize
+                      {label:'File ID',         val: data.fileId},
+                      {label:'Filename',        val: data.fileName},
+                      {label:'MIME Type',       val: data.mimeType},
+                      {label:'File Size',       val: data.fileSize
                         ? `${(data.fileSize/1024).toFixed(1)} KB` : '--'},
-                      {label:'Status',        val: data.status?.toUpperCase()},
-                      {label:'Risk Score',    val: `${data.riskScore}/100 — ${data.riskLevel}`},
-                      {label:'Integrity',     val: data.isIdentical
+                      {label:'Status',          val: data.status?.toUpperCase()},
+                      {label:'Risk Score',      val: `${data.riskScore}/100 — ${data.riskLevel}`},
+                      {label:'Integrity',       val: data.isIdentical
                         ? '✅ Identical' : '❌ Tampered'},
-                      {label:'Original Hash', val: data.originalHash},
-                      {label:'Modified Hash', val: data.modifiedHash},
-                      {label:'TX Hash',       val: data.txHash},
-                      {label:'Wallet',        val: data.walletAddress},
-                      {label:'Uploaded',      val: data.uploadedAt
+                      {label:'Original Hash',   val: data.originalHash},
+                      {label:'Modified Hash',   val: data.modifiedHash},
+                      {label:'TX Hash',         val: data.txHash},
+                      {label:'Block Number',    val: data.blockNumber ? `#${data.blockNumber}` : '--'},
+                      {label:'Contract',        val: data.contractAddress || getContractConfig().cryptoVaultAddress || '--'},
+                      {label:'Network',         val: data.network || getNetworkConfig().name},
+                      {label:'Wallet',          val: data.walletAddress},
+                      {label:'Uploaded',        val: data.uploadedAt
                         ? new Date(data.uploadedAt).toLocaleString() : '--'},
                     ].map(({label, val}) => (
                       <div key={label} className="forensic-info-row">
@@ -914,12 +918,12 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         <span className="forensic-info-value">{val||'--'}</span>
                       </div>
                     ))}
-                    {data.txHash && data.txHash!=='pending' && data.txHash.startsWith('0x') && (
-                      <a href={`https://sepolia.etherscan.io/tx/${data.txHash}`}
+                    {getTxUrl(data.txHash) && (
+                      <a href={getTxUrl(data.txHash)}
                         target="_blank" rel="noreferrer"
                         className="forensic-etherscan-link">
                         <Link size={13} style={{marginRight:6}}/>
-                        View Blockchain Proof on Etherscan
+                        View Blockchain Proof on Explorer
                         <ExternalLink size={11} style={{marginLeft:4}}/>
                       </a>
                     )}

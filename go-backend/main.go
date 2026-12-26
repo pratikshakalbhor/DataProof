@@ -39,6 +39,26 @@ func main() {
 		log.Printf("   %s: %s", k, v)
 	}
 
+	// ── 2b. Startup blockchain RPC & contract validation ──
+	if cfg.RPCURL != "" {
+		reachable, bcErr := utils.ValidateBlockchainStartup(cfg.RPCURL, cfg.CryptoVaultAddress, cfg.ChainID)
+		if bcErr != nil {
+			if reachable {
+				log.Fatalf("❌ Blockchain startup validation failed: %v", bcErr)
+			}
+			log.Printf("⚠️  Blockchain RPC unreachable at startup (runtime calls will report NETWORK_UNAVAILABLE): %v", bcErr)
+		} else {
+			log.Printf("✅ Blockchain RPC verified (chainId=%d, v1=%s)", cfg.ChainID, cfg.CryptoVaultAddress)
+		}
+		if cfg.RegistryV2Address != "" {
+			if _, v2Err := utils.ValidateBlockchainStartup(cfg.RPCURL, cfg.RegistryV2Address, cfg.ChainID); v2Err != nil {
+				log.Printf("⚠️  RegistryV2 startup check warning: %v", v2Err)
+			} else {
+				log.Printf("✅ RegistryV2 verified (chainId=%d, v2=%s)", cfg.ChainID, cfg.RegistryV2Address)
+			}
+		}
+	}
+
 	// ── 3. Initialize encryption key (no hardcoded fallback) ──
 	if err := utils.InitEncryptionKey(); err != nil {
 		log.Fatalf("❌ Encryption initialization failed: %v", err)
@@ -105,10 +125,14 @@ func main() {
 	// ── 9. Health check ──
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
-			"status":   "ok",
-			"service":  "dataproof-backend",
-			"postgres": database.IsPostgresAvailable(),
-			"version":  "2.0.0",
+			"status":             "ok",
+			"service":            "dataproof-backend",
+			"postgres":           database.IsPostgresAvailable(),
+			"chainId":            cfg.ChainID,
+			"network":            utils.NetworkNameFromEnv(),
+			"cryptoVaultAddress": cfg.CryptoVaultAddress,
+			"registryV2Address":  cfg.RegistryV2Address,
+			"version":            "2.0.0",
 		})
 	})
 
