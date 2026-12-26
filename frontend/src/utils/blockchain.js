@@ -1,18 +1,18 @@
 import { ethers } from 'ethers';
 
 // ─── Contract & Network Config ───────────────────────────────────────
-const getEnv = (key, fallback = '') =>
-  (typeof process !== 'undefined' && process.env && process.env[key]) || fallback;
-
+// Note: Create React App / Webpack DefinePlugin only inlines static
+// `process.env.REACT_APP_*` expressions at build time. Never guard with
+// `typeof process !== 'undefined'` or use dynamic bracket `process.env[key]`.
 export const getContractConfig = () => ({
-  cryptoVaultAddress: getEnv('REACT_APP_CRYPTO_VAULT_ADDRESS'),
-  fileRegistryAddress: getEnv('REACT_APP_FILE_REGISTRY_ADDRESS') || getEnv('REACT_APP_CONTRACT_ADDRESS'),
-  merkleBatchRegistryAddress: getEnv('REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS'),
-  registryV2Address: getEnv('REACT_APP_REGISTRY_V2_ADDRESS'),
+  cryptoVaultAddress: (process.env.REACT_APP_CRYPTO_VAULT_ADDRESS || '').trim(),
+  fileRegistryAddress: (process.env.REACT_APP_FILE_REGISTRY_ADDRESS || process.env.REACT_APP_CONTRACT_ADDRESS || '').trim(),
+  merkleBatchRegistryAddress: (process.env.REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS || '').trim(),
+  registryV2Address: (process.env.REACT_APP_REGISTRY_V2_ADDRESS || '').trim(),
 });
 
 export const getNetworkConfig = () => {
-  const rawChainId = String(getEnv('REACT_APP_CHAIN_ID', '11155111')).trim();
+  const rawChainId = String(process.env.REACT_APP_CHAIN_ID || '11155111').trim();
   const chainIdDecimal = rawChainId.startsWith('0x')
     ? parseInt(rawChainId, 16)
     : parseInt(rawChainId, 10) || 11155111;
@@ -41,7 +41,7 @@ export const getNetworkConfig = () => {
 // ─── Startup Configuration Validation ────────────────────────────────
 export const validateStartupConfig = () => {
   const net = getNetworkConfig();
-  const { cryptoVaultAddress } = getContractConfig();
+  const { cryptoVaultAddress, registryV2Address } = getContractConfig();
   const issues = [];
 
   if (!cryptoVaultAddress) {
@@ -55,12 +55,27 @@ export const validateStartupConfig = () => {
     issues.push('REACT_APP_CRYPTO_VAULT_ADDRESS points to local Hardhat deployment while REACT_APP_CHAIN_ID is 11155111 (Sepolia)');
   }
 
-  return { valid: issues.length === 0, issues, network: net, cryptoVaultAddress };
+  if (registryV2Address && !/^0x[a-fA-F0-9]{40}$/.test(registryV2Address)) {
+    issues.push(`REACT_APP_REGISTRY_V2_ADDRESS is invalid: ${registryV2Address}`);
+  }
+
+  const rawApiUrl = (process.env.REACT_APP_API_URL || '').trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!rawApiUrl) {
+      issues.push('REACT_APP_API_URL is not set for production build');
+    } else if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(rawApiUrl)) {
+      issues.push(`REACT_APP_API_URL cannot point to localhost in production: ${rawApiUrl}`);
+    }
+  }
+
+  return { valid: issues.length === 0, issues, network: net, cryptoVaultAddress, registryV2Address };
 };
 
 export const validateBackendNetworkSync = async (apiBaseUrl) => {
   try {
-    const base = (apiBaseUrl || getEnv('REACT_APP_API_URL', 'http://localhost:5001')).replace(/\/api\/?$/, '');
+    const configuredApi = (apiBaseUrl || process.env.REACT_APP_API_URL || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5001')).trim();
+    if (!configuredApi) return { synced: true, skipped: true };
+    const base = configuredApi.replace(/\/api\/?$/, '');
     const res = await fetch(`${base}/health`);
     if (!res.ok) return { synced: true, skipped: true };
     const data = await res.json();

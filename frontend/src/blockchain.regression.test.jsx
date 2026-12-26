@@ -66,6 +66,8 @@ import {
   checkUploaderAuthorization,
   sealFileOnBlockchain,
   validateStartupConfig,
+  getContractConfig,
+  getNetworkConfig,
   BLOCKCHAIN_ERROR,
   VERIFICATION_STATE,
 } from './utils/blockchain';
@@ -387,5 +389,49 @@ describe('Phase 1 Regression Suite: Blockchain Integrity & Wallet Authorization'
     process.env.REACT_APP_CRYPTO_VAULT_ADDRESS = '0xB2882DB1A3eDe3342D277A6E3399afDE83150075';
     const ok = validateStartupConfig();
     expect(ok.valid).toBe(true);
+  });
+
+  test('14. Production configuration reads all REACT_APP_* vars statically without localhost API fallback', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, 'utils', 'blockchain.js'), 'utf8')
+      .replace(/\/\/.*$/gm, '');
+    expect(src).not.toMatch(/typeof\s+process\s*!==\s*['"]undefined['"]/);
+    expect(src).not.toMatch(/process\.env\[/);
+
+    process.env.REACT_APP_CRYPTO_VAULT_ADDRESS = '0xB2882DB1A3eDe3342D277A6E3399afDE83150075';
+    process.env.REACT_APP_REGISTRY_V2_ADDRESS = '0x7D602A51d6c352EDe159c1B432B4e3afEA8458DC';
+    process.env.REACT_APP_FILE_REGISTRY_ADDRESS = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+    process.env.REACT_APP_MERKLE_BATCH_REGISTRY_ADDRESS = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+    process.env.REACT_APP_CHAIN_ID = '11155111';
+
+    const contracts = getContractConfig();
+    const net = getNetworkConfig();
+    expect(contracts.cryptoVaultAddress).toBe('0xB2882DB1A3eDe3342D277A6E3399afDE83150075');
+    expect(contracts.registryV2Address).toBe('0x7D602A51d6c352EDe159c1B432B4e3afEA8458DC');
+    expect(contracts.fileRegistryAddress).toBe('0x5FbDB2315678afecb367f032d93F642f64180aa3');
+    expect(contracts.merkleBatchRegistryAddress).toBe('0x5FbDB2315678afecb367f032d93F642f64180aa3');
+    expect(net.chainIdDecimal).toBe(11155111);
+
+    const { resolveApiBaseUrl } = jest.requireActual('./utils/api');
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevApi = process.env.REACT_APP_API_URL;
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.REACT_APP_API_URL = '';
+      expect(resolveApiBaseUrl()).toBe('');
+      expect(validateStartupConfig().valid).toBe(false);
+
+      process.env.REACT_APP_API_URL = 'http://localhost:5001/api';
+      expect(resolveApiBaseUrl()).toBe('');
+      expect(validateStartupConfig().valid).toBe(false);
+
+      process.env.REACT_APP_API_URL = 'https://fileproof.onrender.com/api';
+      expect(resolveApiBaseUrl()).toBe('https://fileproof.onrender.com');
+      expect(validateStartupConfig().valid).toBe(true);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      process.env.REACT_APP_API_URL = prevApi;
+    }
   });
 });

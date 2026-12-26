@@ -5,6 +5,7 @@ import { scalePop, cardVariants, staggerContainer, fadeIn } from '../utils/anima
 import { CheckCircle, Lock, AlertTriangle, ArrowRight } from 'lucide-react';
 import { ethers } from 'ethers';
 import { requestNonce, verifySignature } from '../utils/api';
+import { getNetworkConfig } from '../utils/blockchain';
 
 const WALLETS = [
   {
@@ -59,7 +60,8 @@ export default function Login({ onConnected }) {
       setAddress(walletAddr);
 
       // Step 2: Ensure Sepolia network
-      const expectedChainId = '0x' + parseInt(process.env.REACT_APP_CHAIN_ID || '31337', 10).toString(16);
+      const net = getNetworkConfig();
+      const expectedChainId = net.chainIdHex;
       const currentChainId = await window.ethereum.request({ method: 'eth_chainId' });
       if (currentChainId !== expectedChainId) {
         try {
@@ -90,7 +92,7 @@ export default function Login({ onConnected }) {
 
       // Step 3: Request nonce from backend (EIP-4361)
       setConnectingWallet('Requesting nonce...');
-      const nonceData = await requestNonce(walletAddr, parseInt(process.env.REACT_APP_CHAIN_ID || '31337', 10));
+      const nonceData = await requestNonce(walletAddr, net.chainIdDecimal);
       const siweMessage = nonceData.message;
 
       // Step 4: Sign the SIWE message with MetaMask

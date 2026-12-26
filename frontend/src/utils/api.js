@@ -4,8 +4,24 @@
 // ─────────────────────────────────────────
 import axios from 'axios';
 
-const BASE_URL = (process.env.REACT_APP_API_URL || "http://localhost:5001").replace(/\/api\/?$/, '');
-const API_URL = BASE_URL + '/api';
+export const resolveApiBaseUrl = () => {
+  const configured = (process.env.REACT_APP_API_URL || '').trim();
+  if (configured) {
+    if (process.env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(configured)) {
+      console.error('[api] REACT_APP_API_URL cannot point to localhost in production:', configured);
+      return '';
+    }
+    return configured.replace(/\/api\/?$/, '');
+  }
+  if (process.env.NODE_ENV === 'production') {
+    console.error('[api] REACT_APP_API_URL is missing in production build');
+    return '';
+  }
+  return 'http://localhost:5001';
+};
+
+const BASE_URL = resolveApiBaseUrl();
+const API_URL = BASE_URL ? `${BASE_URL}/api` : '/api';
 
 const TOKEN_KEY = 'dp_token';
 const ADDRESS_KEY = 'dp_address';

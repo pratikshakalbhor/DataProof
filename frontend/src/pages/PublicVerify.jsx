@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ShieldCheck, AlertTriangle, ExternalLink, Activity, FileText, CheckCircle, Clock, Hash, Wallet, Network } from 'lucide-react';
+import { getPublicVerify } from '../utils/api';
 
 const fmtDate = dt =>
   dt ? new Date(dt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -14,19 +15,9 @@ export default function PublicVerify() {
   useEffect(() => {
     const fetchVerification = async () => {
       try {
-        // Use relative URL to support proxying or proper host
-        // But for development, we can use the same origin, 
-        // since the React app is served by Vite which proxies /api usually.
-        // Let's use /api/public/verify/ to let the proxy handle it or fetch the backend port directly.
-        const apiUrl = process.env.NODE_ENV === 'development' 
-            ? `http://localhost:8080/api/public/verify/${fileId}`
-            : `/api/public/verify/${fileId}`;
-
-        const res = await fetch(apiUrl);
-        const json = await res.json();
-        
-        if (!res.ok || !json.fileId) {
-          throw new Error(json.error || 'Verification link invalid or expired');
+        const json = await getPublicVerify(fileId);
+        if (!json || !json.fileId) {
+          throw new Error(json?.error || 'Verification link invalid or expired');
         }
         setData(json);
       } catch (err) {
