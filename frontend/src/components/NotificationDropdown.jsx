@@ -90,9 +90,9 @@ export default function NotificationDropdown({ walletAddress }) {
   }, []);
 
   const getIcon = (type) => {
-    if (type === 'critical') return <AlertTriangle size={16} style={{ color: '#ef4444' }} />;
-    if (type === 'warning')  return <AlertTriangle size={16} style={{ color: '#f59e0b' }} />;
-    return <AlertTriangle size={16} style={{ color: '#60a5fa' }} />;
+    if (type === 'critical') return <AlertTriangle size={16} style={{ color: '#F06A6A' }} />;
+    if (type === 'warning')  return <AlertTriangle size={16} style={{ color: '#F2B45C' }} />;
+    return <AlertTriangle size={16} style={{ color: '#B5F23D' }} />;
   };
 
   return (
@@ -105,8 +105,8 @@ export default function NotificationDropdown({ walletAddress }) {
           <span style={{
             position: 'absolute', top: '6px', right: '6px',
             background: notifications.some(n => n.type === 'critical')
-              ? '#ef4444'   // ← Critical = red
-              : '#f59e0b',  // ← Warning = yellow
+              ? '#F06A6A'   // ← Critical = red
+              : '#F2B45C',  // ← Warning = yellow
             width: '10px', height: '10px',
             borderRadius: '50%',
             border: '2px solid var(--bg-navbar)',
@@ -137,7 +137,7 @@ export default function NotificationDropdown({ walletAddress }) {
           <div style={{ maxHeight: '350px', overflowY: 'auto' }}>
             {notifications.length === 0 ? (
               <div style={{ padding: '40px 20px', textAlign: 'center' }}>
-                <CheckCircle size={24} style={{ color: '#10b981', opacity: 0.3, margin: '0 auto 8px', display: 'block' }} />
+                <CheckCircle size={24} style={{ color: '#7FD97A', opacity: 0.3, margin: '0 auto 8px', display: 'block' }} />
                 <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>System Secure. No threats found.</p>
               </div>
             ) : (
@@ -152,7 +152,7 @@ export default function NotificationDropdown({ walletAddress }) {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '13px', fontWeight: 600,
                       marginBottom: '2px',
-                      color: n.type === 'critical' ? '#ef4444' : 'var(--text-primary)' }}>
+                      color: n.type === 'critical' ? '#F06A6A' : 'var(--text-primary)' }}>
                       {n.title}
                     </div>
                     <div style={{ fontSize: '11px',

@@ -162,7 +162,7 @@ export const generateCertificate = (data) => {
   doc.circle(sealX + 25, sealY + 25, 23, 'D');
   
   // Inner Blue Ring
-  doc.setFillColor(30, 58, 138); // Navy Blue
+  doc.setFillColor(36, 41, 36); // Theme dark surface
   doc.circle(sealX + 25, sealY + 25, 18, 'F');
   
   doc.setTextColor(255, 255, 255);
@@ -192,7 +192,7 @@ export const generateCertificate = (data) => {
   
   doc.setFont('courier', 'bolditalic');
   doc.setFontSize(13);
-  doc.setTextColor(30, 58, 138); 
+  doc.setTextColor(106, 154, 18); // Theme accent 
   doc.text('BlockVerify Forensic System', 70, sigY - 2);
   
   doc.setTextColor(148, 163, 184);

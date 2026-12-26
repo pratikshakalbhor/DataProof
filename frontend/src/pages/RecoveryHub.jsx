@@ -15,13 +15,13 @@ const cardV = {
 };
 
 const STATUS_CONFIG = {
-  valid:    { color: '#14b8a6', bg: 'rgba(20,184,166,0.1)',
-              border: 'rgba(20,184,166,0.3)', label: 'VALID',    icon: <CheckCircle size={20} /> },
-  tampered: { color: '#ef4444', bg: 'rgba(239,68,68,0.1)',
-              border: 'rgba(239,68,68,0.3)',  label: 'TAMPERED', icon: <AlertTriangle size={20} /> },
-  pending:  { color: '#f59e0b', bg: 'rgba(245,158,11,0.1)',
-              border: 'rgba(245,158,11,0.3)', label: 'PENDING',  icon: <Clock size={20} /> },
-  revoked:  { color: '#64748b', bg: 'rgba(100,116,139,0.1)',
+  valid:    { color: '#B5F23D', bg: 'rgba(181,242,61,0.1)',
+              border: 'rgba(181,242,61,0.3)', label: 'VALID',    icon: <CheckCircle size={20} /> },
+  tampered: { color: '#F06A6A', bg: 'rgba(240,106,106,0.1)',
+              border: 'rgba(240,106,106,0.3)',  label: 'TAMPERED', icon: <AlertTriangle size={20} /> },
+  pending:  { color: '#F2B45C', bg: 'rgba(242,180,92,0.1)',
+              border: 'rgba(242,180,92,0.3)', label: 'PENDING',  icon: <Clock size={20} /> },
+  revoked:  { color: '#6F7770', bg: 'rgba(100,116,139,0.1)',
               border: 'rgba(100,116,139,0.3)',label: 'REVOKED',  icon: <Lock size={20} /> },
 };
 
@@ -172,21 +172,21 @@ const [uploadFileId, setUploadFileId] = useState(null);
               border: '1px solid var(--border)',
               borderRadius: 14, padding: '20px 22px', marginBottom: 16 },
     title: { fontSize: 22, fontWeight: 800,
-              color: 'var(--text, #e2e8f0)', marginBottom: 4 },
-    sub:   { fontSize: 13, color: 'var(--muted, #64748b)', marginBottom: 24 },
+              color: 'var(--text, #F4F4F0)', marginBottom: 4 },
+    sub:   { fontSize: 13, color: 'var(--muted, #6F7770)', marginBottom: 24 },
     tab:   (active) => ({
       padding: '6px 16px', borderRadius: 20, fontSize: 12, fontWeight: 700,
       border: 'none', cursor: 'pointer', fontFamily: 'inherit',
       background: active
-        ? 'rgba(20,184,166,0.2)' : 'transparent',
-      color: active ? '#14b8a6' : 'var(--muted, #64748b)',
+        ? 'rgba(181,242,61,0.2)' : 'transparent',
+      color: active ? '#B5F23D' : 'var(--muted, #6F7770)',
       transition: 'all 0.2s',
     }),
     input: {
-      background: 'var(--surface, #111820)',
-      border: '1px solid var(--border, #1e2d3d)',
+      background: 'var(--surface, #0C0C0C)',
+      border: '1px solid var(--border, #343B34)',
       borderRadius: 8, padding: '8px 14px', fontSize: 13,
-      color: 'var(--text, #e2e8f0)', fontFamily: 'inherit',
+      color: 'var(--text, #F4F4F0)', fontFamily: 'inherit',
       width: '100%', outline: 'none',
     },
     fileRow: (status) => {
@@ -199,9 +199,9 @@ const [uploadFileId, setUploadFileId] = useState(null);
       };
     },
     btnRestore: {
-      background: 'rgba(20,184,166,0.15)',
-      border: '1px solid rgba(20,184,166,0.4)',
-      color: '#14b8a6', borderRadius: 8, padding: '6px 16px',
+      background: 'rgba(181,242,61,0.15)',
+      border: '1px solid rgba(181,242,61,0.4)',
+      color: '#B5F23D', borderRadius: 8, padding: '6px 16px',
       fontSize: 12, fontWeight: 700, cursor: 'pointer',
       fontFamily: 'inherit', whiteSpace: 'nowrap',
       transition: 'all 0.2s',
@@ -222,15 +222,15 @@ const [uploadFileId, setUploadFileId] = useState(null);
         flexWrap: 'wrap' }}>
         {[
           { label: 'Total Files',   value: files.length,
-            color: '#00d4ff' },
+            color: '#B5F23D' },
           { label: 'Tampered',      value: tamperedCount,
-            color: '#ef4444' },
+            color: '#F06A6A' },
           { label: 'Valid',
             value: files.filter(f => f.status === 'valid').length,
-            color: '#14b8a6' },
+            color: '#B5F23D' },
           { label: 'Pending',
             value: files.filter(f => f.status === 'pending').length,
-            color: '#f59e0b' },
+            color: '#F2B45C' },
         ].map(({ label, value, color }) => (
           <motion.div key={label}
             variants={cardV} initial="initial" animate="animate"
@@ -240,7 +240,7 @@ const [uploadFileId, setUploadFileId] = useState(null);
               {loading ? '--' : value}
             </div>
             <div style={{ fontSize: 11,
-              color: 'var(--muted, #64748b)', marginTop: 2 }}>
+              color: 'var(--muted, #6F7770)', marginTop: 2 }}>
               {label}
             </div>
           </motion.div>
@@ -349,9 +349,9 @@ const [uploadFileId, setUploadFileId] = useState(null);
                         <button
                           style={{
                             ...S.btnRestore,
-                            background: 'rgba(0,212,255,0.1)',
-                            border: '1px solid rgba(0,212,255,0.4)',
-                            color: '#00d4ff',
+                            background: 'rgba(181,242,61,0.1)',
+                            border: '1px solid rgba(181,242,61,0.4)',
+                            color: '#B5F23D',
                           }}
                           onClick={e => {
                             e.stopPropagation();
@@ -379,9 +379,9 @@ const [uploadFileId, setUploadFileId] = useState(null);
                           <button
                             style={{
                               ...S.btnRestore,
-                              background: 'rgba(239,68,68,0.12)',
-                              border: '1px solid rgba(239,68,68,0.4)',
-                              color: '#f87171',
+                              background: 'rgba(240,106,106,0.12)',
+                              border: '1px solid rgba(240,106,106,0.4)',
+                              color: '#FF8A8A',
                             }}
                             disabled={reattachingId === file.fileId}
                             onClick={e => {
@@ -398,9 +398,9 @@ const [uploadFileId, setUploadFileId] = useState(null);
                           <button
                             style={{
                               ...S.btnRestore,
-                              background: 'rgba(245,158,11,0.15)',
-                              border: '1px solid rgba(245,158,11,0.4)',
-                              color: '#f59e0b',
+                              background: 'rgba(242,180,92,0.15)',
+                              border: '1px solid rgba(242,180,92,0.4)',
+                              color: '#F2B45C',
                             }}
                             disabled={uploading && uploadFileId === file.fileId}
                             onClick={e => {
@@ -479,7 +479,7 @@ const [uploadFileId, setUploadFileId] = useState(null);
                               display: 'flex', gap: 12,
                               padding: '8px 0',
                               borderBottom:
-                                '1px solid var(--border, #1e2d3d)',
+                                '1px solid var(--border, #343B34)',
                             }}>
                               <span style={{
                                 fontSize: 11, width: 80,
@@ -508,7 +508,7 @@ const [uploadFileId, setUploadFileId] = useState(null);
                                 href={`https://sepolia.etherscan.io/tx/${file.txHash}`}
                                 target="_blank" rel="noreferrer"
                                 style={{
-                                  fontSize: 12, color: '#00d4ff',
+                                  fontSize: 12, color: '#B5F23D',
                                   textDecoration: 'none',
                                 }}>
                                 <Link size={12} style={{ marginRight: 6 }} /> View on Etherscan <ExternalLink size={10} style={{ marginLeft: 4 }} />

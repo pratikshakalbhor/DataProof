@@ -129,7 +129,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
         <header className="files-header">
           <div className="files-title">
             <h1>
-              <Database size={32} color="#14b8a6" /> 
+              <Database size={32} color="#B5F23D" /> 
               Forensic Asset Ledger
             </h1>
             <p>Immutable cryptographic inventory of all secured digital evidence</p>
@@ -144,7 +144,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                 value={query}
                 onChange={e => setQuery(e.target.value)}
               />
-              {query && <X size={14} className="close" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: '#64748b' }} onClick={() => setQuery('')} />}
+              {query && <X size={14} className="close" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: '#6F7770' }} onClick={() => setQuery('')} />}
             </div>
             
             <button className="ref-btn" onClick={fetchFiles} style={{ height: 44, padding: '0 20px', borderRadius: 14 }}>
@@ -179,7 +179,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                 <tr>
                   <td colSpan="5">
                     <div className="empty-explorer">
-                      <RefreshCw size={40} className="spin" color="#14b8a6" style={{ marginBottom: 16, opacity: 0.5 }} />
+                      <RefreshCw size={40} className="spin" color="#B5F23D" style={{ marginBottom: 16, opacity: 0.5 }} />
                       <p>Scanning distributed ledger for asset records...</p>
                     </div>
                   </td>
@@ -188,7 +188,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                 <tr>
                   <td colSpan="5">
                     <div className="empty-explorer">
-                      <Database size={40} color="#334155" style={{ marginBottom: 16, opacity: 0.3 }} />
+                      <Database size={40} color="#303030" style={{ marginBottom: 16, opacity: 0.3 }} />
                       <h3>No Assets Detected</h3>
                       <p>{query ? `No records found matching "${query}"` : 'Your forensic vault is currently empty.'}</p>
                     </div>
@@ -215,7 +215,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                         {/* Filename & Info */}
                         <td style={{ width: '30%' }}>
                           <div className="asset-item">
-                            <div className="asset-icon-box" style={{ color: isTampered ? '#ef4444' : '#14b8a6' }}>
+                            <div className="asset-icon-box" style={{ color: isTampered ? '#F06A6A' : '#B5F23D' }}>
                               {isTampered ? <ShieldAlert size={20} /> : <FileText size={20} />}
                             </div>
                             <div className="asset-info">
@@ -227,7 +227,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                                 {f.ipfsCID && (
                                   <>
                                     <span style={{ opacity: 0.3 }}>|</span>
-                                    <span style={{ color: '#818cf8', fontWeight: 600 }}>IPFS: {f.ipfsCID.slice(0, 8)}...</span>
+                                    <span style={{ color: '#B5F23D', fontWeight: 600 }}>IPFS: {f.ipfsCID.slice(0, 8)}...</span>
                                   </>
                                 )}
                               </div>
@@ -236,7 +236,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                         </td>
 
                         {/* Date */}
-                        <td style={{ width: '15%', color: '#94a3b8', fontSize: 12 }}>
+                        <td style={{ width: '15%', color: '#9CA39B', fontSize: 12 }}>
                           {fmtDate(f.uploadedAt)}
                         </td>
 
@@ -254,7 +254,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                               onClick={e => e.stopPropagation()}
                               style={{ 
                                 display: 'flex', alignItems: 'center', gap: 6,
-                                color: '#38bdf8', fontSize: 11, fontFamily: 'monospace',
+                                color: '#B5F23D', fontSize: 11, fontFamily: 'monospace',
                                 textDecoration: 'none'
                               }}
                             >
@@ -263,7 +263,7 @@ export default function MyFiles({ walletAddress, refreshKey }) {
                               <ExternalLink size={10} style={{ opacity: 0.5 }} />
                             </a>
                           ) : (
-                            <span style={{ fontSize: 11, color: '#475569', fontStyle: 'italic' }}>
+                            <span style={{ fontSize: 11, color: '#5F675F', fontStyle: 'italic' }}>
                               Registry Pending...
                             </span>
                           )}
@@ -321,10 +321,10 @@ export default function MyFiles({ walletAddress, refreshKey }) {
         {/* Summary Footer */}
         {!loading && filtered.length > 0 && (
           <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', gap: 20 }}>
-             <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+             <span style={{ fontSize: 11, color: '#6F7770', fontWeight: 600 }}>
                TOTAL ASSETS: {files.length}
              </span>
-             <span style={{ fontSize: 11, color: '#14b8a6', fontWeight: 600 }}>
+             <span style={{ fontSize: 11, color: '#B5F23D', fontWeight: 600 }}>
                INTEGRITY VERIFIED: {files.filter(f => f.status === 'valid' || f.status === 'secure').length}
              </span>
           </div>

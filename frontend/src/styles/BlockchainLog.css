@@ -2,15 +2,15 @@
 
 :root {
   --node-bg: #030712;
-  --panel-bg: rgba(17, 24, 39, 0.7);
-  --border-color: rgba(255, 255, 255, 0.06);
-  --accent-teal: #14b8a6;
-  --accent-blue: #3b82f6;
-  --accent-red: #ef4444;
-  --text-muted: #64748b;
-  --text-bright: #f8fafc;
-  --glass-bg: rgba(15, 23, 42, 0.6);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  --panel-bg: #101010;
+  --border-color: #303030;
+  --accent-teal: #B5F23D;
+  --accent-blue: #B5F23D;
+  --accent-red: #F06A6A;
+  --text-muted: #A3A3A3;
+  --text-bright: #F4F4F0;
+  --glass-bg: #101010;
+  --glass-border: #303030;
 }
 
 .page-inner {
@@ -29,10 +29,7 @@
   font-family: 'Outfit', sans-serif;
   font-size: 32px;
   font-weight: 800;
-  background: linear-gradient(to right, #f8fafc, #94a3b8);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  background: none; color: #F4F4F0;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -44,9 +41,9 @@
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 20px;
-  background: rgba(20, 184, 166, 0.1);
-  color: #14b8a6;
-  border: 1px solid rgba(20, 184, 166, 0.2);
+  background: rgba(181, 242, 61, 0.08);
+  color: #B5F23D;
+  border: 1px solid rgba(181, 242, 61, 0.2);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -71,31 +68,31 @@
   content: '';
   position: absolute;
   top: 0; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(20, 184, 166, 0.3), transparent);
+  background: linear-gradient(90deg, transparent, rgba(181, 242, 61, 0.25), transparent);
 }
 
 .block-chip {
   padding: 6px 12px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: #141414;
+  border: 1px solid #303030;
   font-family: 'Roboto Mono', monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: #A3A3A3;
   position: relative;
   transition: all 0.3s ease;
 }
 
 .block-chip.newest {
-  background: rgba(20, 184, 166, 0.1);
-  border-color: rgba(20, 184, 166, 0.3);
-  color: #14b8a6;
-  box-shadow: 0 0 15px rgba(20, 184, 166, 0.1);
+  background: rgba(181, 242, 61, 0.08);
+  border-color: rgba(181, 242, 61, 0.25);
+  color: #B5F23D;
+  box-shadow: 0 0 15px rgba(181, 242, 61, 0.08);
 }
 
 /* Logic Ledger Table */
 .ledger-card {
-  background: #0b0f1a;
+  background: #101010;
   border: 1px solid var(--glass-border);
   border-radius: 24px;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
@@ -108,7 +105,7 @@
   position: absolute;
   top: 0; bottom: 0; left: 0; right: 0;
   pointer-events: none;
-  background-image: radial-gradient(circle at top right, rgba(14, 165, 233, 0.03), transparent 40%);
+  background-image: none;
 }
 
 .ledger-table {
@@ -118,12 +115,12 @@
 }
 
 .ledger-table th {
-  background: rgba(255, 255, 255, 0.02);
+  background: #141414;
   padding: 20px 24px;
   text-align: left;
   font-size: 11px;
   font-weight: 800;
-  color: #64748b;
+  color: #A3A3A3;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   border-bottom: 1px solid var(--glass-border);
@@ -131,7 +128,7 @@
 
 .ledger-table td {
   padding: 20px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid #141414;
   transition: all 0.2s ease;
 }
 
@@ -140,15 +137,15 @@
 }
 
 .ledger-row:hover td {
-  background: rgba(255, 255, 255, 0.015);
+  background: #202020;
 }
 
 .ledger-row.tamper-row {
-  background: rgba(239, 68, 68, 0.02);
+  background: rgba(240, 106, 106, 0.04);
 }
 
 .ledger-row.tamper-row:hover td {
-  background: rgba(239, 68, 68, 0.04);
+  background: rgba(240, 106, 106, 0.06);
 }
 
 /* Event Badge */
@@ -211,7 +208,7 @@
 .stat-card-premium:hover {
   transform: translateY(-5px);
   border-color: rgba(255, 255, 255, 0.15);
-  background: rgba(15, 23, 42, 0.8);
+  background: #101010;
 }
 
 /* Animations */

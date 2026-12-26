@@ -245,7 +245,7 @@ export default function Profile({ walletAddress }) {
           
           <div className="pf-badge-side">
             <div className="pf-sepolia-badge">
-              <Hexagon size={16} className="text-purple animate-pulse" />
+              <Hexagon size={16} className="animate-pulse" style={{ color: "#B5F23D" }} />
               <span>Connected: Sepolia Testnet</span>
             </div>
             <div className="pf-operator-tier">
@@ -453,7 +453,7 @@ export default function Profile({ walletAddress }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" vertical={false} />
                 <XAxis dataKey="name" stroke="rgba(255,255,255,0.2)" fontSize={10} tickLine={false} />
                 <YAxis stroke="rgba(255,255,255,0.2)" fontSize={10} tickLine={false} />
-                <Tooltip contentStyle={{ background: '#0d121b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: '#101010', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11 }} />
                 <Area type="monotone" dataKey="integrityCheck" stroke="var(--accent-teal)" strokeWidth={2} fillOpacity={1} fill="url(#colorVerify)" />
                 <Area type="monotone" dataKey="sealed" stroke="var(--accent-cyan)" strokeWidth={2} fillOpacity={1} fill="url(#colorSealed)" />
               </AreaChart>
@@ -483,7 +483,7 @@ export default function Profile({ walletAddress }) {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ background: '#0d121b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: '#101010', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11 }} />
               </PieChart>
             </ResponsiveContainer>
             <div className="pf-pie-chart-legend">
@@ -505,7 +505,7 @@ export default function Profile({ walletAddress }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" vertical={false} />
                 <XAxis dataKey="name" stroke="rgba(255,255,255,0.2)" fontSize={10} tickLine={false} />
                 <YAxis stroke="rgba(255,255,255,0.2)" fontSize={10} tickLine={false} />
-                <Tooltip contentStyle={{ background: '#0d121b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: '#101010', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11 }} />
                 <Bar dataKey="count" fill="var(--accent-cyan)" radius={[4, 4, 0, 0]} barSize={32}>
                   {blockchainActivityData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={index === 1 ? 'var(--accent-teal)' : 'var(--accent-cyan)'} />

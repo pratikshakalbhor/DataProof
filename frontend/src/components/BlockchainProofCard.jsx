@@ -3,15 +3,15 @@ import { ExternalLink, ShieldCheck, ShieldAlert, Clock, AlertTriangle, HelpCircl
 import { getTxUrl, getAddressUrl, resolveVerificationLabel, getNetworkConfig, getContractConfig } from '../utils/blockchain';
 
 const STATE_STYLES = {
-  VERIFIED:            { color: 'var(--accent-teal)',   bg: 'rgba(0, 255, 163, 0.08)',  border: 'rgba(0, 255, 163, 0.25)',  icon: ShieldCheck },
-  HASH_MISMATCH:       { color: 'var(--accent-red)',    bg: 'rgba(255, 62, 62, 0.08)',  border: 'rgba(255, 62, 62, 0.25)',  icon: ShieldAlert },
-  TAMPERED:            { color: 'var(--accent-red)',    bg: 'rgba(255, 62, 62, 0.08)',  border: 'rgba(255, 62, 62, 0.25)',  icon: ShieldAlert },
-  NOT_REGISTERED:      { color: 'var(--accent-orange)', bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.25)', icon: HelpCircle },
-  PENDING:             { color: 'var(--accent-cyan)',   bg: 'rgba(0, 229, 255, 0.08)',  border: 'rgba(0, 229, 255, 0.25)',  icon: Clock },
-  NETWORK_UNAVAILABLE: { color: '#facc15',              bg: 'rgba(234, 179, 8, 0.08)',  border: 'rgba(234, 179, 8, 0.25)',  icon: AlertTriangle },
-  REGISTRATION_FAILED: { color: 'var(--accent-red)',    bg: 'rgba(255, 62, 62, 0.08)',  border: 'rgba(255, 62, 62, 0.25)',  icon: AlertTriangle },
-  REVOKED:             { color: 'var(--accent-red)',    bg: 'rgba(255, 62, 62, 0.08)',  border: 'rgba(255, 62, 62, 0.25)',  icon: ShieldAlert },
-  ISSUER_INACTIVE:     { color: 'var(--accent-orange)', bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.25)', icon: AlertTriangle },
+  VERIFIED:            { color: 'var(--accent-teal)',   bg: 'rgba(127, 217, 122, 0.1)',  border: 'rgba(127, 217, 122, 0.28)',  icon: ShieldCheck },
+  HASH_MISMATCH:       { color: 'var(--accent-red)',    bg: 'rgba(240, 106, 106, 0.1)',  border: 'rgba(240, 106, 106, 0.28)',  icon: ShieldAlert },
+  TAMPERED:            { color: 'var(--accent-red)',    bg: 'rgba(240, 106, 106, 0.1)',  border: 'rgba(240, 106, 106, 0.28)',  icon: ShieldAlert },
+  NOT_REGISTERED:      { color: 'var(--accent-orange)', bg: 'rgba(242, 180, 92, 0.1)', border: 'rgba(242, 180, 92, 0.28)', icon: HelpCircle },
+    PENDING:             { color: 'var(--accent-primary, var(--lime))',   bg: 'rgba(181, 242, 61, 0.08)',  border: 'rgba(181, 242, 61, 0.25)',  icon: Clock },
+  NETWORK_UNAVAILABLE: { color: '#F6C57A',              bg: 'rgba(242, 180, 92, 0.1)',  border: 'rgba(242, 180, 92, 0.28)',  icon: AlertTriangle },
+  REGISTRATION_FAILED: { color: 'var(--accent-red)',    bg: 'rgba(240, 106, 106, 0.1)',  border: 'rgba(240, 106, 106, 0.28)',  icon: AlertTriangle },
+  REVOKED:             { color: 'var(--accent-red)',    bg: 'rgba(240, 106, 106, 0.1)',  border: 'rgba(240, 106, 106, 0.28)',  icon: ShieldAlert },
+  ISSUER_INACTIVE:     { color: 'var(--accent-orange)', bg: 'rgba(242, 180, 92, 0.1)', border: 'rgba(242, 180, 92, 0.28)', icon: AlertTriangle },
 };
 
 export default function BlockchainProofCard({
@@ -60,7 +60,7 @@ export default function BlockchainProofCard({
 
   return (
     <div style={{
-      background: 'rgba(0, 0, 0, 0.24)',
+      background: 'var(--bg-card)',
       border: `1px solid ${style.border}`,
       borderRadius: 14,
       padding: '20px',
@@ -109,8 +109,8 @@ export default function BlockchainProofCard({
           <div key={row.label} style={{
             padding: '10px 12px',
             borderRadius: 8,
-            background: 'rgba(255, 255, 255, 0.03)',
-            border: '1px solid rgba(255, 255, 255, 0.05)',
+            background: 'var(--bg-elevated, #141414)',
+            border: '1px solid var(--border-color, #343B34)',
           }}>
             <div style={{
               fontSize: 10,
@@ -176,7 +176,7 @@ export default function BlockchainProofCard({
               gap: 6,
               fontSize: 12,
               fontWeight: 600,
-              color: 'var(--accent-cyan)',
+              color: 'var(--accent-primary, var(--lime))',
               textDecoration: 'none',
             }}
           >

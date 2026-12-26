@@ -185,13 +185,20 @@ const isPublicRoute = location.pathname.startsWith('/verify-public/');
   };
 
   if (loading) {
-    return <div className="loading-screen">Initializing Forensic Vault...</div>;
+    return (
+      <div className="loading-screen" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#181818', color: '#9CA39B', fontFamily: 'DM Sans, sans-serif' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div className="spin-ring" style={{ margin: '0 auto 16px' }} />
+          <div style={{ fontSize: 13, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Initializing Forensic Vault</div>
+        </div>
+      </div>
+    );
   }
 
   return (
     <>
       <Toaster position="top-right" toastOptions={{
-        style: { background: '#1e293b', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
+        style: { background: '#101010', color: '#F4F4F0', border: '1px solid #343B34' }
       }} />
       
       {isPublicRoute ? (

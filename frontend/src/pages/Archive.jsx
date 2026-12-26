@@ -107,13 +107,13 @@ export default function Archive({ walletAddress }) {
                     <h4 style={{ color: 'var(--text-primary)', fontSize: 15, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {file.fileName || file.filename}
                     </h4>
-                    <div style={{ fontSize: 10, color: 'var(--accent-purple)', marginTop: 4, fontFamily: 'var(--font-mono)', letterSpacing: '0.05em' }}>
+                    <div style={{ fontSize: 10, color: '#B5F23D', marginTop: 4, fontFamily: 'var(--font-mono)', letterSpacing: '0.05em' }}>
                       ID: {file.fileId.slice(0, 12)}...
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'rgba(0,0,0,0.2)', padding: '14px 18px', borderRadius: 14, border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'rgba(0,0,0,0.18)', padding: '14px 18px', borderRadius: 14, border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                     <span style={{ color: 'var(--text-muted)' }}>ARCHIVED ON</span>
                     <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{new Date(file.updatedAt).toLocaleDateString()}</span>

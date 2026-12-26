@@ -1,14 +1,14 @@
 .section-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg-card, #101010);
+  border: 1px solid var(--border-color, #343B34);
   border-radius: 16px;
   padding: 20px;
   transition: all 0.2s ease;
 }
 
 .section-card:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: var(--bg-elevated, #141414);
+  border-color: #4A544A;
 }
 
 @keyframes spin {

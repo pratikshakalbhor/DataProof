@@ -37,17 +37,17 @@ export default function PrivateVerify({ walletAddress, onNotify }) {
   return (
     <div className="page">
       <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Private Verification</h1>
-      <p style={{ color: '#94a3b8', marginBottom: 24, fontSize: 13 }}>
+      <p style={{ color: '#9CA39B', marginBottom: 24, fontSize: 13 }}>
         Hash your document locally in the browser. Only the SHA-256 fingerprint is sent —
         the raw file never leaves your device.
       </p>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(20,184,166,.08)', border: '1px solid rgba(20,184,166,.2)', borderRadius: 10, marginBottom: 20, fontSize: 12, color: '#14b8a6' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(181,242,61,.08)', border: '1px solid rgba(181,242,61,.2)', borderRadius: 10, marginBottom: 20, fontSize: 12, color: '#B5F23D' }}>
         <Lock size={14} /> Privacy mode: only the hash is transmitted. No file bytes, filename, or text.
       </div>
 
       {error && (
-        <div style={{ padding: 12, background: 'rgba(239,68,68,.08)', color: '#f87171', border: '1px solid rgba(239,68,68,.3)', borderRadius: 10, marginBottom: 16, fontSize: 13 }}>
+        <div style={{ padding: 12, background: 'rgba(240,106,106,.08)', color: '#FF8A8A', border: '1px solid rgba(240,106,106,.3)', borderRadius: 10, marginBottom: 16, fontSize: 13 }}>
           {error}
         </div>
       )}
@@ -56,34 +56,34 @@ export default function PrivateVerify({ walletAddress, onNotify }) {
         onClick={() => fileRef.current?.click()}>
         <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={e => e.target.files[0] && setFile(e.target.files[0])} />
         <div style={{ textAlign: 'center' }}>
-          <UploadCloud size={28} color="#38bdf8" style={{ marginBottom: 8 }} />
+          <UploadCloud size={28} color="#B5F23D" style={{ marginBottom: 8 }} />
           <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>{file ? file.name : 'Select document to verify'}</h3>
-          <p style={{ fontSize: 12, color: '#64748b' }}>PDF, DOCX, TXT, images, and more</p>
+          <p style={{ fontSize: 12, color: '#6F7770' }}>PDF, DOCX, TXT, images, and more</p>
         </div>
       </div>
 
       <div style={{ marginBottom: 20 }}>
-        <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', marginBottom: 6 }}>Optional File ID reference</label>
+        <label style={{ fontSize: 11, color: '#9CA39B', display: 'block', marginBottom: 6 }}>Optional File ID reference</label>
         <input value={fileId} onChange={e => setFileId(e.target.value)} placeholder="FILE-1234567890"
-          style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,.2)', color: '#e2e8f0', fontSize: 12, fontFamily: 'monospace' }} />
+          style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,.2)', color: '#F4F4F0', fontSize: 12, fontFamily: 'monospace' }} />
       </div>
 
       <button onClick={run} disabled={!file || hashing || verifying}
-        style={{ padding: '12px 24px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#0088cc)', color: '#000', fontWeight: 800, fontSize: 13, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
+        style={{ padding: '12px 24px', borderRadius: 10, background: '#B5F23D', color: '#131611', fontWeight: 800, fontSize: 13, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
         {(hashing || verifying) && <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />}
         {hashing ? 'Hashing locally...' : verifying ? 'Verifying...' : 'Verify Privately'}
       </button>
 
       {result && (
         <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ padding: 20, background: result.isMatch ? 'rgba(20,184,166,.06)' : 'rgba(239,68,68,.06)', border: `1px solid ${result.isMatch ? 'rgba(20,184,166,.3)' : 'rgba(239,68,68,.3)'}`, borderRadius: 12 }}>
+          <div style={{ padding: 20, background: result.isMatch ? 'rgba(181,242,61,.06)' : 'rgba(240,106,106,.06)', border: `1px solid ${result.isMatch ? 'rgba(181,242,61,.3)' : 'rgba(240,106,106,.3)'}`, borderRadius: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              {result.isMatch ? <ShieldCheck size={24} color="#14b8a6" /> : <ShieldAlert size={24} color="#ef4444" />}
-              <span style={{ fontSize: 16, fontWeight: 800, color: result.isMatch ? '#14b8a6' : '#ef4444' }}>
+              {result.isMatch ? <ShieldCheck size={24} color="#B5F23D" /> : <ShieldAlert size={24} color="#F06A6A" />}
+              <span style={{ fontSize: 16, fontWeight: 800, color: result.isMatch ? '#B5F23D' : '#F06A6A' }}>
                 {resolveVerificationLabel(result.chainState || result.status, result.registrationMode, result.isIssuerCert)}
               </span>
             </div>
-            <div style={{ fontSize: 12, color: '#cbd5e1' }}>{result.message}</div>
+            <div style={{ fontSize: 12, color: '#D5DDD0' }}>{result.message}</div>
           </div>
 
           <BlockchainProofCard

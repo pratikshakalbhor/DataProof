@@ -107,7 +107,7 @@ export default function Dashboard({ walletAddress, refreshKey }) {
 
   const integrityPct = stats.total > 0 ? Math.round((stats.valid / stats.total) * 100) : 100;
   const securityLevel = integrityPct > 90 ? 'High' : integrityPct > 70 ? 'Moderate' : 'Critical';
-  const securityColor = integrityPct > 90 ? '#2DD4BF' : integrityPct > 70 ? '#F59E0B' : '#FB7185';
+  const securityColor = integrityPct > 90 ? '#7FD97A' : integrityPct > 70 ? '#F2B45C' : '#F06A6A';
 
   if (!dataReady) return (
     <div className="page-inner pf-loading-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '80vh' }}>
@@ -126,7 +126,7 @@ export default function Dashboard({ walletAddress, refreshKey }) {
             <h1>Security Intelligence</h1>
             <p>Real-time file integrity monitoring & forensic oversight</p>
           </div>
-          <button className="ref-btn" onClick={fetchData}>
+          <button className="btn btn-s" onClick={fetchData} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <RefreshCw size={14} className={files.length === 0 ? 'spin' : ''} /> 
             <span>Refresh Intelligence</span>
           </button>
@@ -182,7 +182,7 @@ export default function Dashboard({ walletAddress, refreshKey }) {
           </div>
 
           {/* Quick Actions Card */}
-          <div className="card glass-card" style={{ borderTop: '3px solid var(--accent-purple)', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+          <div className="card glass-card" style={{ borderTop: '3px solid #B5F23D', padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
             <button className="btn btn-pu btn-full" onClick={() => navigate('/upload')} style={{ height: '36px', fontSize: 11 }}>
               <UploadCloud size={14} /> <span>New Seal</span>
             </button>
@@ -232,23 +232,23 @@ export default function Dashboard({ walletAddress, refreshKey }) {
           <div className="card glass-card" style={{ padding: '20px' }}>
             <div className="sec-hdr" style={{ marginBottom: 20 }}>
               <span className="sec-title" style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                <Zap size={16} color="var(--accent-purple)" /> 
+                <Zap size={16} color="#B5F23D" /> 
                 <span>System Status</span>
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12, border: '1px solid var(--border)' }}>
+              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.18)', borderRadius: 12, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Nodes Connected</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <div className="dot" style={{ width: 6, height: 6 }}></div>
                   Ethereum Sepolia Gateway
                 </div>
               </div>
-              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12, border: '1px solid var(--border)' }}>
+              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.18)', borderRadius: 12, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Forensic Storage</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4, color: 'var(--accent-teal)' }}>Pinata IPFS - ACTIVE</div>
               </div>
-              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12, border: '1px solid var(--border)' }}>
+              <div style={{ padding: '12px 16px', background: 'rgba(0,0,0,0.18)', borderRadius: 12, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Last Scan</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
                   {stats.recentLogs?.[0]?.verifiedAt ? new Date(stats.recentLogs[0].verifiedAt).toLocaleTimeString() : 'No recent activity'}
@@ -291,7 +291,7 @@ export default function Dashboard({ walletAddress, refreshKey }) {
                         <span style={{ 
                           fontSize: 10, fontWeight: 800, padding: '3px 10px', borderRadius: '4px', 
                           background: 'rgba(255,255,255,0.04)', color: 'var(--text-secondary)',
-                          border: '1px solid rgba(255,255,255,0.05)'
+                          border: '1px solid var(--border)'
                         }}>
                           {log.verifiedAt ? 'AUDIT' : 'SEAL'}
                         </span>

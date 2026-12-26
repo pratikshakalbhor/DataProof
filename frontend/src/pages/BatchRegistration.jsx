@@ -120,12 +120,12 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
   return (
     <div className="page">
       <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Batch Registration</h1>
-      <p style={{ color: '#94a3b8', marginBottom: 24, fontSize: 13 }}>
+      <p style={{ color: '#9CA39B', marginBottom: 24, fontSize: 13 }}>
         Register multiple documents in a single Merkle batch on-chain. Hashes are computed locally.
       </p>
 
       {error && (
-        <div style={{ padding: 12, background: 'rgba(239,68,68,.08)', color: '#f87171', border: '1px solid rgba(239,68,68,.3)', borderRadius: 10, marginBottom: 16, fontSize: 13 }}>
+        <div style={{ padding: 12, background: 'rgba(240,106,106,.08)', color: '#FF8A8A', border: '1px solid rgba(240,106,106,.3)', borderRadius: 10, marginBottom: 16, fontSize: 13 }}>
           {error}
         </div>
       )}
@@ -139,28 +139,28 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
       >
         <input ref={fileRef} type="file" multiple style={{ display: 'none' }} onChange={e => e.target.files && handleFiles(e.target.files)} />
         <div style={{ textAlign: 'center' }}>
-          <UploadCloud size={32} color="#38bdf8" style={{ marginBottom: 10 }} />
+          <UploadCloud size={32} color="#B5F23D" style={{ marginBottom: 10 }} />
           <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Drop multiple documents</h3>
-          <p style={{ fontSize: 12, color: '#64748b' }}>SHA-256 computed locally in your browser</p>
+          <p style={{ fontSize: 12, color: '#6F7770' }}>SHA-256 computed locally in your browser</p>
         </div>
       </div>
 
       {hashing && (
         <div style={{ marginBottom: 20 }}>
           <Loader2 size={16} style={{ animation: 'spin 1s linear infinite', verticalAlign: 'middle', marginRight: 8 }} />
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>Hashing... {progress}%</span>
+          <span style={{ fontSize: 12, color: '#9CA39B' }}>Hashing... {progress}%</span>
         </div>
       )}
 
       {Array.isArray(files) && files.length > 0 && !hashing && proofs && (
         <div className="card glass-card" style={{ padding: 20, marginBottom: 20 }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: '#F4F4F0', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12 }}>
             Batch Preview — {files.length} documents
           </div>
-          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#38bdf8', wordBreak: 'break-all', marginBottom: 12 }}>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#B5F23D', wordBreak: 'break-all', marginBottom: 12 }}>
             Root: {root}
           </div>
-          <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#64748b', marginBottom: 12 }}>
+          <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#6F7770', marginBottom: 12 }}>
             Batch ID: {batchId}
           </div>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12 }}>
@@ -169,10 +169,10 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
               const name = f?.file?.name || (hash ? hash.slice(0, 12) + '...' : 'Unknown file');
               const shortHash = hash ? ('0x' + hash.slice(0, 12) + '...') : 'N/A';
               return (
-                <li key={i} style={{ padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <FileText size={12} color="#94a3b8" />
-                  <span style={{ color: '#cbd5e1' }}>{name}</span>
-                  <span style={{ marginLeft: 'auto', color: '#64748b', fontFamily: 'monospace', fontSize: 10 }}>{shortHash}</span>
+                <li key={i} style={{ padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,.04)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileText size={12} color="#9CA39B" />
+                  <span style={{ color: '#D5DDD0' }}>{name}</span>
+                  <span style={{ marginLeft: 'auto', color: '#6F7770', fontFamily: 'monospace', fontSize: 10 }}>{shortHash}</span>
                 </li>
               );
             })}
@@ -185,7 +185,7 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
           whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
           onClick={register}
           disabled={registering}
-          style={{ padding: '12px 24px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#0088cc)', color: '#000', fontWeight: 800, fontSize: 13, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+          style={{ padding: '12px 24px', borderRadius: 10, background: '#B5F23D', color: '#131611', fontWeight: 800, fontSize: 13, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
         >
           {registering ? <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <ShieldCheck size={16} />}
           {registering ? 'Registering on-chain...' : 'Register Batch on Blockchain'}
@@ -193,10 +193,10 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
       )}
 
       {result && (
-        <div style={{ marginTop: 20, padding: 16, background: result.confirmed ? 'rgba(20,184,166,.08)' : 'rgba(245,158,11,.08)', border: result.confirmed ? '1px solid rgba(20,184,166,.3)' : '1px solid rgba(245,158,11,.3)', borderRadius: 10 }}>
-          <div style={{ color: result.confirmed ? '#14b8a6' : '#f59e0b', fontWeight: 800, marginBottom: 8 }}>{result.confirmed ? 'Batch Registered' : 'On-Chain Tx Recorded (Backend confirmation pending)'}</div>
-          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>Batch ID: {result.batchId}</div>
-          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#94a3b8' }}>TX: {result.txHash}</div>
+        <div style={{ marginTop: 20, padding: 16, background: result.confirmed ? 'rgba(181,242,61,.08)' : 'rgba(242,180,92,.08)', border: result.confirmed ? '1px solid rgba(181,242,61,.3)' : '1px solid rgba(242,180,92,.3)', borderRadius: 10 }}>
+          <div style={{ color: result.confirmed ? '#B5F23D' : '#F2B45C', fontWeight: 800, marginBottom: 8 }}>{result.confirmed ? 'Batch Registered' : 'On-Chain Tx Recorded (Backend confirmation pending)'}</div>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#9CA39B' }}>Batch ID: {result.batchId}</div>
+          <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#9CA39B' }}>TX: {result.txHash}</div>
           {!result.confirmed && (
             <button className="btn btn-secondary" style={{ marginTop: 10 }} onClick={async () => {
               setError('');

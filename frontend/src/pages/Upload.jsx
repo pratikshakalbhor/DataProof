@@ -478,7 +478,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
               alignItems: 'center',
               gap: 8,
               padding: '6px 12px',
-              background: 'rgba(0, 229, 255, 0.05)',
+              background: 'rgba(181, 242, 61, 0.05)',
               border: '1px solid rgba(0, 229, 255, 0.15)',
               borderRadius: '20px',
               marginBottom: 16
@@ -503,7 +503,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
               initial="initial" animate="animate"
               style={{ maxWidth: '600px', margin: '0 auto' }}>
               <div className="card glass-card" style={{
-                border: `1px solid ${pendingSeal.state === VERIFICATION_STATE.PENDING ? 'rgba(0, 229, 255, 0.3)' : 'rgba(255, 62, 62, 0.3)'}`,
+                border: `1px solid ${pendingSeal.state === VERIFICATION_STATE.PENDING ? 'rgba(181, 242, 61, 0.3)' : 'rgba(240, 106, 106, 0.3)'}`,
                 padding: '28px',
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
@@ -525,7 +525,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                 {(error || pendingSeal.error) && (
                   <div style={{
                     padding: '12px 14px', borderRadius: 10, marginBottom: 18,
-                    background: 'rgba(255, 62, 62, 0.08)',
+                    background: 'rgba(240, 106, 106, 0.08)',
                     border: '1px solid rgba(255, 62, 62, 0.25)',
                     fontSize: 12, color: 'var(--accent-red)',
                   }}>
@@ -561,7 +561,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                   <button
                     onClick={handleRetrySeal}
                     className="btn btn-p"
-                    style={{ flex: 1, height: 46, borderRadius: 12, background: 'var(--accent-cyan)', color: '#000', fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                    style={{ flex: 1, height: 46, borderRadius: 12, background: 'var(--lime)', color: '#131611', fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                   >
                     <Shield size={14} /> Retry Blockchain Seal
                   </button>
@@ -586,7 +586,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                 <div style={{
                   maxWidth: '560px', margin: '0 auto 20px',
                   padding: '12px 16px', borderRadius: 12,
-                  background: 'rgba(255, 62, 62, 0.08)',
+                  background: 'rgba(240, 106, 106, 0.08)',
                   border: '1px solid rgba(255, 62, 62, 0.2)',
                   fontSize: 13, color: 'var(--accent-red)',
                   display: 'flex', alignItems: 'center', gap: 10
@@ -612,7 +612,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                   flexDirection: 'column',
                   alignItems: 'center',
                   border: drag ? '1.5px dashed var(--accent-cyan)' : '1.5px dashed var(--border-light)',
-                  background: drag ? 'rgba(0, 229, 255, 0.04)' : 'var(--glass-bg)',
+                  background: drag ? 'rgba(181, 242, 61, 0.04)' : 'var(--glass-bg)',
                 }}>
                 <input ref={fileRef} type="file" style={{ display: 'none' }}
                   onChange={e => e.target.files[0] && setFile(e.target.files[0])} />
@@ -624,7 +624,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                     width: 64,
                     height: 64,
                     borderRadius: '16px',
-                    background: 'linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(0, 229, 255, 0.05))',
+                    background: 'rgba(181, 242, 61, 0.08)',
                     border: '1px solid rgba(0, 229, 255, 0.2)',
                     display: 'flex',
                     alignItems: 'center',
@@ -650,7 +650,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                 marginTop: 32,
               }}>
                 {[
-                  { icon: <Lock size={24} />, title: 'AES-256', desc: 'Enterprise Grade Encryption', color: 'var(--accent-purple)' },
+                  { icon: <Lock size={24} />, title: 'AES-256', desc: 'Enterprise Grade Encryption', color: 'var(--lime)' },
                   { icon: <Fingerprint size={24} />, title: 'SHA-256', desc: 'Cryptographic Fingerprinting', color: 'var(--accent-cyan)' },
                   { icon: <Activity size={24} />, title: 'ETH SEAL', desc: 'Immutable Blockchain Proof', color: 'var(--accent-teal)' },
                 ].map((item, i) => (
@@ -685,7 +685,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
               {error && (
                 <div style={{
                   padding: '12px 16px', borderRadius: 12, marginBottom: 20,
-                  background: 'rgba(255, 62, 62, 0.08)',
+                  background: 'rgba(240, 106, 106, 0.08)',
                   border: '1px solid rgba(255, 62, 62, 0.2)',
                   fontSize: 13, color: 'var(--accent-red)',
                   display: 'flex', alignItems: 'center', gap: 10
@@ -698,7 +698,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                   <div style={{
                     width: 52, height: 52, borderRadius: 12,
-                    background: 'rgba(0, 229, 255, 0.08)',
+                    background: 'rgba(181, 242, 61, 0.08)',
                     border: '1px solid rgba(0, 229, 255, 0.15)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: 11, fontWeight: 800, color: 'var(--accent-cyan)',
@@ -741,7 +741,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       fontSize: 12,
                       fontWeight: 700,
                       border: registrationMode === 'personal' ? '1.5px solid var(--accent-cyan)' : '1px solid var(--border)',
-                      background: registrationMode === 'personal' ? 'rgba(0, 229, 255, 0.1)' : 'transparent',
+                      background: registrationMode === 'personal' ? 'rgba(181, 242, 61, 0.1)' : 'transparent',
                       color: registrationMode === 'personal' ? 'var(--accent-cyan)' : 'var(--text-secondary)',
                     }}
                   >
@@ -759,7 +759,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                         fontSize: 12,
                         fontWeight: 700,
                         border: registrationMode === 'institutional' ? '1.5px solid var(--accent-teal)' : '1px solid var(--border)',
-                        background: registrationMode === 'institutional' ? 'rgba(0, 255, 163, 0.1)' : 'transparent',
+                        background: registrationMode === 'institutional' ? 'rgba(127, 217, 122, 0.1)' : 'transparent',
                         color: registrationMode === 'institutional' ? 'var(--accent-teal)' : 'var(--text-secondary)',
                       }}
                     >
@@ -773,29 +773,29 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       value={recipientAddress}
                       onChange={(e) => setRecipientAddress(e.target.value)}
                       placeholder="Recipient wallet (0x..., optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                     <input
                       value={certificateId}
                       onChange={(e) => setCertificateId(e.target.value)}
                       placeholder="Certificate ID (optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                   </div>
                 )}
               </div>
 
               <motion.button
-                whileHover={{ scale: 1.02, boxShadow: '0 0 20px rgba(0, 229, 255, 0.3)' }}
+                whileHover={{ scale: 1.02, boxShadow: '0 0 20px rgba(181, 242, 61, 0.18)' }}
                 whileTap={{ scale: 0.98 }}
                 onClick={handleUpload}
                 className="btn btn-p btn-full"
                 style={{
                   height: 56, borderRadius: 14,
-                  background: 'var(--accent-cyan)', color: '#000',
+                  background: 'var(--lime)', color: '#131611',
                   fontSize: 15, fontWeight: 800,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
-                  boxShadow: '0 4px 15px rgba(0, 0, 0, 0.2)'
+                  boxShadow: '0 4px 15px rgba(0, 0, 0, 0.18)'
                 }}>
                 <Shield size={18} /> SECURE ON BLOCKCHAIN
               </motion.button>
@@ -825,14 +825,14 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                 <div style={{
                   height: 8, background: 'rgba(255, 255, 255, 0.05)',
                   borderRadius: 10, overflow: 'hidden', marginBottom: 12,
-                  border: '1px solid rgba(255, 255, 255, 0.05)'
+                  border: '1px solid var(--border)'
                 }}>
                   <motion.div
                     animate={{ width: `${progress}%` }}
                     transition={{ duration: 0.5, ease: 'easeOut' }}
                     style={{
                       height: '100%',
-                      background: 'linear-gradient(90deg, var(--accent-cyan), var(--accent-purple))',
+                      background: 'linear-gradient(90deg, #9ED92A, #B5F23D)',
                       borderRadius: 10,
                     }} />
                 </div>
@@ -856,10 +856,10 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                         <div style={{
                           width: 26, height: 26, borderRadius: '8px', flexShrink: 0,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          background: done ? 'rgba(0, 255, 163, 0.1)'
-                            : active ? 'rgba(0, 229, 255, 0.1)' : 'transparent',
-                          border: `1px solid ${done ? 'rgba(0, 255, 163, 0.3)'
-                            : active ? 'rgba(0, 229, 255, 0.3)' : 'var(--border)'}`,
+                          background: done ? 'rgba(127, 217, 122, 0.1)'
+                            : active ? 'rgba(181, 242, 61, 0.1)' : 'transparent',
+                          border: `1px solid ${done ? 'rgba(127, 217, 122, 0.3)'
+                            : active ? 'rgba(181, 242, 61, 0.3)' : 'var(--border)'}`,
                           color: done ? 'var(--accent-teal)' : active ? 'var(--accent-cyan)' : 'var(--text-muted)',
                           fontSize: 12,
                         }}>
@@ -898,7 +898,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
               <div className="card glass-card"
                 style={{
                   border: '1px solid rgba(0, 255, 163, 0.2)',
-                  background: 'rgba(0, 255, 163, 0.02)',
+                  background: 'rgba(127, 217, 122, 0.04)',
                   padding: '36px 28px',
                 }}>
 
@@ -910,14 +910,14 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       width: 80,
                       height: 80,
                       borderRadius: '50%',
-                      background: 'rgba(0, 255, 163, 0.1)',
+                      background: 'rgba(127, 217, 122, 0.1)',
                       border: '1px solid rgba(0, 255, 163, 0.2)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: 'var(--accent-teal)',
                       margin: '0 auto 20px',
-                      boxShadow: '0 0 30px rgba(0, 255, 163, 0.15)'
+                      boxShadow: '0 0 24px rgba(127, 217, 122, 0.12)'
                     }}>
                     <ShieldCheck size={40} />
                   </motion.div>
@@ -970,7 +970,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       fontSize: 12,
                       fontWeight: 700,
                       border: registrationMode === 'personal' ? '1.5px solid var(--accent-cyan)' : '1px solid var(--border)',
-                      background: registrationMode === 'personal' ? 'rgba(0, 229, 255, 0.1)' : 'transparent',
+                      background: registrationMode === 'personal' ? 'rgba(181, 242, 61, 0.1)' : 'transparent',
                       color: registrationMode === 'personal' ? 'var(--accent-cyan)' : 'var(--text-secondary)',
                     }}
                   >
@@ -988,7 +988,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                         fontSize: 12,
                         fontWeight: 700,
                         border: registrationMode === 'institutional' ? '1.5px solid var(--accent-teal)' : '1px solid var(--border)',
-                        background: registrationMode === 'institutional' ? 'rgba(0, 255, 163, 0.1)' : 'transparent',
+                        background: registrationMode === 'institutional' ? 'rgba(127, 217, 122, 0.1)' : 'transparent',
                         color: registrationMode === 'institutional' ? 'var(--accent-teal)' : 'var(--text-secondary)',
                       }}
                     >
@@ -1002,13 +1002,13 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       value={recipientAddress}
                       onChange={(e) => setRecipientAddress(e.target.value)}
                       placeholder="Recipient wallet (0x..., optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                     <input
                       value={certificateId}
                       onChange={(e) => setCertificateId(e.target.value)}
                       placeholder="Certificate ID (optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                   </div>
                 )}
@@ -1041,7 +1041,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       fontSize: 12,
                       fontWeight: 700,
                       border: registrationMode === 'personal' ? '1.5px solid var(--accent-cyan)' : '1px solid var(--border)',
-                      background: registrationMode === 'personal' ? 'rgba(0, 229, 255, 0.1)' : 'transparent',
+                      background: registrationMode === 'personal' ? 'rgba(181, 242, 61, 0.1)' : 'transparent',
                       color: registrationMode === 'personal' ? 'var(--accent-cyan)' : 'var(--text-secondary)',
                     }}
                   >
@@ -1059,7 +1059,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                         fontSize: 12,
                         fontWeight: 700,
                         border: registrationMode === 'institutional' ? '1.5px solid var(--accent-teal)' : '1px solid var(--border)',
-                        background: registrationMode === 'institutional' ? 'rgba(0, 255, 163, 0.1)' : 'transparent',
+                        background: registrationMode === 'institutional' ? 'rgba(127, 217, 122, 0.1)' : 'transparent',
                         color: registrationMode === 'institutional' ? 'var(--accent-teal)' : 'var(--text-secondary)',
                       }}
                     >
@@ -1073,13 +1073,13 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                       value={recipientAddress}
                       onChange={(e) => setRecipientAddress(e.target.value)}
                       placeholder="Recipient wallet (0x..., optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                     <input
                       value={certificateId}
                       onChange={(e) => setCertificateId(e.target.value)}
                       placeholder="Certificate ID (optional)"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(0,0,0,0.18)', color: 'var(--text-primary)', fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     />
                   </div>
                 )}
@@ -1091,7 +1091,7 @@ export default function Upload({ walletAddress, onNavigate, onRefresh }) {
                     className="btn btn-p"
                     style={{
                       flex: 1.2, height: 48, borderRadius: 12,
-                      background: 'var(--accent-teal)', color: '#000',
+                      background: 'var(--accent-teal)', color: '#131611',
                       fontSize: 13, fontWeight: 800
                     }}>
                     View Forensic Vault <ArrowRight size={14} />

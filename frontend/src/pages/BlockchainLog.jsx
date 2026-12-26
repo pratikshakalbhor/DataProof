@@ -12,13 +12,13 @@ import '../styles/BlockchainLog.css';
 
 const getEventColor = (type) => {
   switch (type) {
-    case 'FILE_UPLOADED':  return '#14b8a6'; // Teal
-    case 'TAMPER_DETECTED': return '#ef4444'; // Red
-    case 'FILE_RESTORED':  return '#3b82f6'; // Blue
-    case 'FILE_ARCHIVED':  return '#64748b'; // Slate
-    case 'FILE_VERIFIED':  return '#8b5cf6'; // Purple
+    case 'FILE_UPLOADED':  return '#B5F23D'; // Teal
+    case 'TAMPER_DETECTED': return '#F06A6A'; // Red
+    case 'FILE_RESTORED':  return '#B5F23D'; // Blue
+    case 'FILE_ARCHIVED':  return '#6F7770'; // Slate
+    case 'FILE_VERIFIED':  return '#A8B58E'; // Purple
     case 'INTEGRITY_CHECK': return '#a855f7'; // Violet
-    default:               return '#94a3b8';
+    default:               return '#9CA39B';
   }
 };
 
@@ -89,22 +89,22 @@ export default function BlockchainLog({ walletAddress }) {
             <span className="forensic-status-badge">
                <Cpu size={10} style={{marginRight: 4}} /> Forensic Node 04
             </span>
-            <span style={{ fontSize: 11, color: '#4ade80', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <span style={{ fontSize: 11, color: '#8BE08A', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               ● Live Sync Active
             </span>
           </div>
           <h1 className="forensic-title-main">
-            <Terminal size={36} color="#14b8a6" /> 
+            <Terminal size={36} color="#B5F23D" /> 
             Blockchain Audit Ledger
           </h1>
-          <p style={{ color: '#64748b', fontSize: 14, marginTop: 4 }}>
+          <p style={{ color: '#6F7770', fontSize: 14, marginTop: 4 }}>
             Immutable cryptographic proof of all asset movements on Ethereum Sepolia
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: 12 }}>
           <div style={{ position: 'relative' }}>
-            <Search size={16} color="#475569" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+            <Search size={16} color="#5F675F" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
             <input 
               type="text" 
               placeholder="Filter by asset or event..."
@@ -112,7 +112,7 @@ export default function BlockchainLog({ walletAddress }) {
               onChange={(e) => setSearch(e.target.value)}
               style={{
                 background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
-                color: '#f8fafc', padding: '10px 16px 10px 38px', borderRadius: 12, outline: 'none',
+                color: '#F4F4F0', padding: '10px 16px 10px 38px', borderRadius: 12, outline: 'none',
                 width: 260, fontSize: 13, transition: 'all 0.2s ease'
               }}
               onFocus={(e) => e.target.style.borderColor = 'rgba(20, 184, 166, 0.4)'}
@@ -123,7 +123,7 @@ export default function BlockchainLog({ walletAddress }) {
             onClick={fetchLogs} 
             style={{ 
               background: 'rgba(20, 184, 166, 0.1)', border: '1px solid rgba(20, 184, 166, 0.2)',
-              color: '#14b8a6', padding: '10px 20px', borderRadius: 12, cursor: 'pointer',
+              color: '#B5F23D', padding: '10px 20px', borderRadius: 12, cursor: 'pointer',
               display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700,
               transition: 'all 0.2s ease'
             }}
@@ -140,19 +140,19 @@ export default function BlockchainLog({ walletAddress }) {
       <div className="node-status-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div style={{ position: 'relative' }}>
-            <div className="pulse-node" style={{ width: 10, height: 10, borderRadius: '50%', background: '#14b8a6', position: 'absolute' }}></div>
-            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#14b8a6' }}></div>
+            <div className="pulse-node" style={{ width: 10, height: 10, borderRadius: '50%', background: '#B5F23D', position: 'absolute' }}></div>
+            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#B5F23D' }}></div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-             <span style={{ fontSize: 11, fontWeight: 800, color: '#f1f5f9', textTransform: 'uppercase' }}>Sepolia Node VM</span>
-             <span style={{ fontSize: 9, color: '#64748b', fontFamily: 'monospace' }}>PROVIDER: INFURA PRO</span>
+             <span style={{ fontSize: 11, fontWeight: 800, color: '#F4F4F0', textTransform: 'uppercase' }}>Sepolia Node VM</span>
+             <span style={{ fontSize: 9, color: '#6F7770', fontFamily: 'monospace' }}>PROVIDER: INFURA PRO</span>
           </div>
         </div>
 
         <div style={{ width: 1, height: 32, background: 'rgba(255,255,255,0.08)' }}></div>
 
         <div style={{ flex: 1, display: 'flex', gap: 12, overflow: 'hidden', alignItems: 'center' }}>
-          <Layers size={14} color="#64748b" style={{ minWidth: 14 }} />
+          <Layers size={14} color="#6F7770" style={{ minWidth: 14 }} />
           {blocks.map((b, i) => (
             <motion.div 
               key={i} 
@@ -167,11 +167,11 @@ export default function BlockchainLog({ walletAddress }) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>GAS PRICE</div>
-            <div style={{ fontSize: 12, color: '#f1f5f9', fontWeight: 800, fontFamily: 'monospace' }}>22.4 Gwei</div>
+            <div style={{ fontSize: 10, color: '#6F7770', fontWeight: 600 }}>GAS PRICE</div>
+            <div style={{ fontSize: 12, color: '#F4F4F0', fontWeight: 800, fontFamily: 'monospace' }}>22.4 Gwei</div>
           </div>
           <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(255,255,255,0.03)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Zap size={18} color="#facc15" />
+            <Zap size={18} color="#F6C57A" />
           </div>
         </div>
       </div>
@@ -180,10 +180,10 @@ export default function BlockchainLog({ walletAddress }) {
       <div className="ledger-card">
         <div style={{ padding: '24px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#14b8a6' }}></div>
-            <h2 style={{ fontSize: 15, fontWeight: 800, color: '#f8fafc' }}>Event Transaction Log</h2>
+            <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#B5F23D' }}></div>
+            <h2 style={{ fontSize: 15, fontWeight: 800, color: '#F4F4F0' }}>Event Transaction Log</h2>
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+          <div style={{ fontSize: 11, color: '#6F7770', fontWeight: 600 }}>
             Displaying {filteredLogs.length} verified transactions
           </div>
         </div>
@@ -205,8 +205,8 @@ export default function BlockchainLog({ walletAddress }) {
                   <tr key="loading">
                     <td colSpan="5" style={{ padding: 80, textAlign: 'center' }}>
                       <motion.div initial={{opacity:0}} animate={{opacity:1}}>
-                        <RefreshCw size={44} color="#14b8a6" className="spin" style={{ margin: '0 auto 16px', opacity: 0.5 }} />
-                        <p style={{ color: '#64748b', fontSize: 14, fontWeight: 500 }}>Scanning cryptographic ledger...</p>
+                        <RefreshCw size={44} color="#B5F23D" className="spin" style={{ margin: '0 auto 16px', opacity: 0.5 }} />
+                        <p style={{ color: '#6F7770', fontSize: 14, fontWeight: 500 }}>Scanning cryptographic ledger...</p>
                       </motion.div>
                     </td>
                   </tr>
@@ -214,8 +214,8 @@ export default function BlockchainLog({ walletAddress }) {
                   <tr key="empty">
                     <td colSpan="5" style={{ padding: 80, textAlign: 'center' }}>
                       <motion.div initial={{opacity:0}} animate={{opacity:1}}>
-                        <ShieldEllipsis size={44} color="#334155" style={{ margin: '0 auto 16px', opacity: 0.3 }} />
-                        <p style={{ color: '#64748b', fontSize: 14 }}>No evidence found matching your filter Criteria.</p>
+                        <ShieldEllipsis size={44} color="#303030" style={{ margin: '0 auto 16px', opacity: 0.3 }} />
+                        <p style={{ color: '#6F7770', fontSize: 14 }}>No evidence found matching your filter Criteria.</p>
                       </motion.div>
                     </td>
                   </tr>
@@ -238,10 +238,10 @@ export default function BlockchainLog({ walletAddress }) {
                               {getEventIcon(log.eventType)}
                             </div>
                             <div>
-                               <div style={{ fontSize: 13, fontWeight: 800, color: isTamper ? '#fca5a5' : '#f1f5f9', textTransform: 'capitalize' }}>
+                               <div style={{ fontSize: 13, fontWeight: 800, color: isTamper ? '#FFB0B0' : '#F4F4F0', textTransform: 'capitalize' }}>
                                  {log.eventType.replace(/_/g, ' ').toLowerCase()}
                                </div>
-                               <div style={{ fontSize: 11, color: isTamper ? '#f87171' : '#64748b', marginTop: 3 }}>
+                               <div style={{ fontSize: 11, color: isTamper ? '#FF8A8A' : '#6F7770', marginTop: 3 }}>
                                  {log.details || 'Integrity Check Valid'}
                                </div>
                             </div>
@@ -258,27 +258,27 @@ export default function BlockchainLog({ walletAddress }) {
                                  width: 32, height: 32, borderRadius: 8, background: 'rgba(255,255,255,0.03)', 
                                  display: 'flex', alignItems: 'center', justifyContent: 'center' 
                                }}>
-                                 <FileText size={16} color="#94a3b8" />
+                                 <FileText size={16} color="#9CA39B" />
                                </div>
                                <div>
-                                  <div style={{ fontSize: 13, fontWeight: 700, color: '#cbd5e1' }}>{log.fileName || 'Unknown Asset'}</div>
-                                  <div style={{ fontSize: 10, color: '#475569', fontFamily: 'monospace', marginTop: 2 }}>{log.fileId?.slice(0, 16)}...</div>
+                                  <div style={{ fontSize: 13, fontWeight: 700, color: '#D5DDD0' }}>{log.fileName || 'Unknown Asset'}</div>
+                                  <div style={{ fontSize: 10, color: '#5F675F', fontFamily: 'monospace', marginTop: 2 }}>{log.fileId?.slice(0, 16)}...</div>
                                </div>
-                               <ChevronRight size={14} color="#334155" style={{ marginLeft: 'auto' }} />
+                               <ChevronRight size={14} color="#303030" style={{ marginLeft: 'auto' }} />
                             </div>
                         </td>
 
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{ width: 24, height: 24, borderRadius: 6, background: 'rgba(129, 140, 248, 0.1)', color: '#818cf8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <div style={{ width: 24, height: 24, borderRadius: 6, background: 'rgba(129, 140, 248, 0.1)', color: '#A8B58E', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                <Fingerprint size={12} />
                             </div>
                             <a 
                               href={`https://sepolia.etherscan.io/address/${log.walletAddress}`} 
                               target="_blank" rel="noreferrer"
-                              style={{ fontSize: 12, color: '#94a3b8', textDecoration: 'none', fontFamily: 'monospace', fontWeight: 500 }}
-                              onMouseOver={(e) => e.target.style.color = '#818cf8'}
-                              onMouseOut={(e) => e.target.style.color = '#94a3b8'}
+                              style={{ fontSize: 12, color: '#9CA39B', textDecoration: 'none', fontFamily: 'monospace', fontWeight: 500 }}
+                              onMouseOver={(e) => e.target.style.color = '#A8B58E'}
+                              onMouseOut={(e) => e.target.style.color = '#9CA39B'}
                             >
                               {log.walletAddress ? `${log.walletAddress.slice(0, 6)}...${log.walletAddress.slice(-4)}` : '0x00...0000'}
                             </a>
@@ -288,29 +288,29 @@ export default function BlockchainLog({ walletAddress }) {
                         <td>
                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                 <div style={{ padding: '2px 6px', borderRadius: 4, background: 'rgba(14, 165, 233, 0.1)', color: '#0ea5e9', fontSize: 10, fontWeight: 800 }}>TX</div>
+                                 <div style={{ padding: '2px 6px', borderRadius: 4, background: 'rgba(14, 165, 233, 0.1)', color: '#B5F23D', fontSize: 10, fontWeight: 800 }}>TX</div>
                                  <a 
                                    href={`https://sepolia.etherscan.io/tx/${log.txHash}`} 
                                    target="_blank" rel="noreferrer"
-                                   style={{ fontSize: 11, color: '#cbd5e1', textDecoration: 'none', fontFamily: 'monospace' }}
-                                   onMouseOver={(e) => e.target.style.color = '#38bdf8'}
-                                   onMouseOut={(e) => e.target.style.color = '#cbd5e1'}
+                                   style={{ fontSize: 11, color: '#D5DDD0', textDecoration: 'none', fontFamily: 'monospace' }}
+                                   onMouseOver={(e) => e.target.style.color = '#B5F23D'}
+                                   onMouseOut={(e) => e.target.style.color = '#D5DDD0'}
                                  >
                                    {log.txHash?.slice(0, 18)}...
                                  </a>
-                                 <ExternalLink size={10} color="#475569" />
+                                 <ExternalLink size={10} color="#5F675F" />
                               </div>
-                              <div style={{ fontSize: 10, color: '#475569', display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <div style={{ fontSize: 10, color: '#5F675F', display: 'flex', alignItems: 'center', gap: 6 }}>
                                  <Layers size={10} /> 
-                                 <span>Block: <span style={{ color: '#94a3b8', fontFamily: 'monospace', fontWeight: 600 }}>{log.blockNumber || '7,489,102'}</span></span>
+                                 <span>Block: <span style={{ color: '#9CA39B', fontFamily: 'monospace', fontWeight: 600 }}>{log.blockNumber || '7,489,102'}</span></span>
                               </div>
                            </div>
                         </td>
 
                         <td style={{ textAlign: 'right' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.04)' }}>
-                             <Clock size={12} color="#64748b" />
-                             <span style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                             <Clock size={12} color="#6F7770" />
+                             <span style={{ fontSize: 11, fontWeight: 700, color: '#9CA39B', whiteSpace: 'nowrap' }}>
                                {new Date(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                              </span>
                           </div>
@@ -328,26 +328,26 @@ export default function BlockchainLog({ walletAddress }) {
       {/* ── Enhanced Forensic Stats Summary ── */}
       <div className="forensic-stats-grid">
         {[
-          { label: 'Total Logs', val: logs.length, icon: <Activity />, color: '#38bdf8', desc: 'Immutable Events' },
-          { label: 'Secured Assets', val: logs.filter(l => l.eventType === 'FILE_UPLOADED').length, icon: <ShieldCheck />, color: '#14b8a6', desc: 'Integrity OK' },
-          { label: 'Threats Blocked', val: logs.filter(l => l.eventType === 'TAMPER_DETECTED').length, icon: <AlertTriangle />, color: '#ef4444', desc: 'Forensic Alarms' },
-          { label: 'Cloud Node', val: 'Online', icon: <Cpu />, color: '#818cf8', desc: 'Sync Status OK' },
+          { label: 'Total Logs', val: logs.length, icon: <Activity />, color: '#B5F23D', desc: 'Immutable Events' },
+          { label: 'Secured Assets', val: logs.filter(l => l.eventType === 'FILE_UPLOADED').length, icon: <ShieldCheck />, color: '#B5F23D', desc: 'Integrity OK' },
+          { label: 'Threats Blocked', val: logs.filter(l => l.eventType === 'TAMPER_DETECTED').length, icon: <AlertTriangle />, color: '#F06A6A', desc: 'Forensic Alarms' },
+          { label: 'Cloud Node', val: 'Online', icon: <Cpu />, color: '#A8B58E', desc: 'Sync Status OK' },
         ].map((s, i) => (
           <div key={i} className="stat-card-premium">
              <div className="event-icon-box" style={{ width: 52, height: 52, background: `${s.color}15`, color: s.color, borderRadius: 14 }}>
                {s.icon}
              </div>
              <div>
-               <div style={{ fontSize: 24, fontWeight: 900, color: '#f8fafc', lineHeight: 1 }}>{s.val}</div>
-               <div style={{ fontSize: 11, fontWeight: 800, color: '#cbd5e1', marginTop: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label}</div>
-               <div style={{ fontSize: 10, color: '#64748b', fontWeight: 600, marginTop: 2 }}>{s.desc}</div>
+               <div style={{ fontSize: 24, fontWeight: 900, color: '#F4F4F0', lineHeight: 1 }}>{s.val}</div>
+               <div style={{ fontSize: 11, fontWeight: 800, color: '#D5DDD0', marginTop: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label}</div>
+               <div style={{ fontSize: 10, color: '#6F7770', fontWeight: 600, marginTop: 2 }}>{s.desc}</div>
              </div>
           </div>
         ))}
       </div>
 
       <div style={{ marginTop: 40, borderTop: '1px solid rgba(255,255,255,0.05)', padding: '24px 0', display: 'flex', justifyContent: 'center' }}>
-         <p style={{ color: '#334155', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
+         <p style={{ color: '#303030', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
            ChainSeal Laboratory — Forensic Blockchain Protocol v4.2.1
          </p>
       </div>

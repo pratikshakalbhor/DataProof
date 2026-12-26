@@ -82,7 +82,7 @@ export default function FileDetails({ walletAddress }) {
 
       {/* Expiry warning */}
       {isExpired && (
-        <div className="error-box" style={{ marginBottom: 15, background: 'rgba(239,68,68,0.1)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.2)' }}>
+        <div className="error-box" style={{ marginBottom: 15, background: 'rgba(240,106,106,0.1)', color: '#FFB0B0', border: '1px solid rgba(240,106,106,0.2)' }}>
           <AlertTriangle size={16} /> Verification expired on {new Date(file.expiryDate).toLocaleString()}
         </div>
       )}

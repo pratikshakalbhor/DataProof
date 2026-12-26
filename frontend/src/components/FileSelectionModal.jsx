@@ -50,7 +50,7 @@ export default function FileSelectionModal({ walletAddress, isOpen, onClose, onS
         variants={modalVariants} initial="hidden" animate="visible" exit="exit"
         style={{
           width: '100%', maxWidth: 550, maxHeight: '85vh',
-          background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)',
+          background: '#0C0C0C', border: '1px solid rgba(255,255,255,0.1)',
           borderRadius: 20, display: 'flex', flexDirection: 'column',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
         }}
@@ -61,12 +61,12 @@ export default function FileSelectionModal({ walletAddress, isOpen, onClose, onS
           display: 'flex', alignItems: 'center', justifyContent: 'space-between'
         }}>
           <div>
-            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Shield size={20} color="#14b8a6" /> Select Vault Asset
+            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#F4F4F0', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Shield size={20} color="#B5F23D" /> Select Vault Asset
             </h3>
-            <p style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>Choose a registered file to audit its integrity</p>
+            <p style={{ fontSize: 12, color: '#6F7770', marginTop: 4 }}>Choose a registered file to audit its integrity</p>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: 5 }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#6F7770', cursor: 'pointer', padding: 5 }}>
             <X size={20} />
           </button>
         </div>
@@ -78,13 +78,13 @@ export default function FileSelectionModal({ walletAddress, isOpen, onClose, onS
             background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 12, padding: '10px 16px'
           }}>
-            <Search size={16} color="#64748b" />
+            <Search size={16} color="#6F7770" />
             <input
               placeholder="Search by filename or ID..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               style={{
-                background: 'none', border: 'none', outline: 'none', color: '#f8fafc',
+                background: 'none', border: 'none', outline: 'none', color: '#F4F4F0',
                 fontSize: 14, width: '100%', fontFamily: 'inherit'
               }}
             />
@@ -97,14 +97,14 @@ export default function FileSelectionModal({ walletAddress, isOpen, onClose, onS
           display: 'flex', flexDirection: 'column', gap: 8
         }}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>Loading vault assets...</div>
+            <div style={{ textAlign: 'center', padding: 40, color: '#6F7770' }}>Loading vault assets...</div>
           ) : filtered.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>No assets found in your vault</div>
+            <div style={{ textAlign: 'center', padding: 40, color: '#6F7770' }}>No assets found in your vault</div>
           ) : (
             filtered.map(file => (
               <motion.div
                 key={file.fileId}
-                whileHover={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(20,184,166,0.3)' }}
+                whileHover={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(181,242,61,0.3)' }}
                 onClick={() => onSelect(file)}
                 style={{
                   padding: '14px 16px', borderRadius: 12, cursor: 'pointer',
@@ -113,23 +113,23 @@ export default function FileSelectionModal({ walletAddress, isOpen, onClose, onS
                 }}
               >
                 <div style={{
-                  width: 40, height: 40, borderRadius: 10, background: 'rgba(20,184,166,0.1)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#14b8a6'
+                  width: 40, height: 40, borderRadius: 10, background: 'rgba(181,242,61,0.1)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#B5F23D'
                 }}>
                   <FileText size={20} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: '#F4F4F0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {file.fileName || file.filename}
                   </div>
-                  <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, display: 'flex', gap: 10 }}>
+                  <div style={{ fontSize: 11, color: '#6F7770', marginTop: 2, display: 'flex', gap: 10 }}>
                     <span style={{ fontFamily: 'monospace' }}>{file.fileId}</span>
                     <span>{new Date(file.uploadedAt).toLocaleDateString()}</span>
                   </div>
                 </div>
                 <div style={{
                   padding: '4px 10px', borderRadius: 20, fontSize: 10, fontWeight: 800,
-                  background: 'rgba(20,184,166,0.1)', color: '#14b8a6', border: '1px solid rgba(20,184,166,0.2)'
+                  background: 'rgba(181,242,61,0.1)', color: '#B5F23D', border: '1px solid rgba(181,242,61,0.2)'
                 }}>
                   SECURE
                 </div>

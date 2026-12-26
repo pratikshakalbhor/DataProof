@@ -23,14 +23,14 @@
 
 /* ── Status Colors ── */
 :root {
-  --sec-teal: #14b8a6;
-  --sec-red: #ef4444;
-  --sec-bg: #0f172a;
+  --sec-teal: #B5F23D;
+  --sec-red: #F06A6A;
+  --sec-bg: #0C0C0C;
 }
 
 /* ── Card & Glassmorphism ── */
 .v-card-pro {
-  background: #111827;
+  background: #141414;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 24px;
   padding: 32px;
@@ -101,7 +101,7 @@
 .pf-info-key {
   font-size: 11px;
   font-weight: 700;
-  color: #64748b;
+  color: #6F7770;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }

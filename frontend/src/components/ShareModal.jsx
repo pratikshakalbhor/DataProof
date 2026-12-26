@@ -8,12 +8,12 @@ const fmtDate = dt =>
 function StatusBadge({ status }) {
   const s = (status || '').toLowerCase();
   if (s === 'valid') return (
-    <span style={{ background: 'rgba(0,200,150,0.1)', color: 'var(--accent-teal, #00c896)', border: '1px solid rgba(0,200,150,0.3)', borderRadius: 20, padding: '2px 8px', fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+    <span style={{ background: 'rgba(127,217,122,0.1)', color: 'var(--accent-teal, #7FD97A)', border: '1px solid rgba(127,217,122,0.3)', borderRadius: 20, padding: '2px 8px', fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <CheckCircle size={10} /> VALID
     </span>
   );
   if (s === 'tampered') return (
-    <span style={{ background: 'rgba(255,68,68,0.1)', color: 'var(--accent-red, #ff4444)', border: '1px solid rgba(255,68,68,0.3)', borderRadius: 20, padding: '2px 8px', fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+    <span style={{ background: 'rgba(255,68,68,0.1)', color: 'var(--accent-red, #F06A6A)', border: '1px solid rgba(255,68,68,0.3)', borderRadius: 20, padding: '2px 8px', fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <AlertTriangle size={10} /> TAMPERED
     </span>
   );
@@ -63,8 +63,8 @@ export default function ShareModal({ file, onClose }) {
       }}
     >
       <div style={{
-        background: '#080c10', // Dark theme matching BlockVerify
-        border: '1px solid rgba(0,212,255,0.2)', // teal/cyan accent
+        background: '#181818', // Dark theme matching BlockVerify
+        border: '1px solid rgba(181,242,61,0.2)', // teal/cyan accent
         borderRadius: 20,
         padding: '32px',
         maxWidth: 420,
@@ -80,7 +80,7 @@ export default function ShareModal({ file, onClose }) {
             position: 'absolute', top: 16, right: 16,
             background: 'rgba(255,255,255,0.05)', border: 'none',
             borderRadius: 8, padding: '6px', cursor: 'pointer',
-            color: 'var(--text-muted, #94a3b8)',
+            color: 'var(--text-muted, #9CA39B)',
             display: 'inline-flex', alignItems: 'center',
             transition: 'background 0.2s'
           }}
@@ -103,10 +103,10 @@ export default function ShareModal({ file, onClose }) {
           marginBottom: 24
         }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, overflow: 'hidden' }}>
-            <span style={{ fontSize: 13, fontWeight: 500, color: '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span style={{ fontSize: 13, fontWeight: 500, color: '#F4F4F0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {name}
             </span>
-            <span style={{ fontSize: 11, color: '#64748b' }}>
+            <span style={{ fontSize: 11, color: '#6F7770' }}>
               Uploaded: {fmtDate(file.uploadedAt)}
             </span>
           </div>
@@ -118,14 +118,14 @@ export default function ShareModal({ file, onClose }) {
         {/* QR Code */}
         <div style={{
           display: 'flex', justifyContent: 'center', marginBottom: 24,
-          background: '#111820', borderRadius: 16, padding: 20,
-          border: '1px solid rgba(0,212,255,0.1)'
+          background: '#0C0C0C', borderRadius: 16, padding: 20,
+          border: '1px solid rgba(181,242,61,0.1)'
         }}>
           <QRCodeSVG
             value={verifyUrl}
             size={200}
-            bgColor="#111820"
-            fgColor="#00d4ff"
+            bgColor="#0C0C0C"
+            fgColor="#B5F23D"
             level="M"
           />
         </div>
@@ -140,7 +140,7 @@ export default function ShareModal({ file, onClose }) {
         }}>
           <span style={{
             flex: 1, fontSize: 11, fontFamily: "'JetBrains Mono', monospace",
-            color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+            color: '#9CA39B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
           }}>
             {verifyUrl}
           </span>
@@ -148,10 +148,10 @@ export default function ShareModal({ file, onClose }) {
             onClick={handleCopy}
             style={{
               flexShrink: 0,
-              background: copied ? 'rgba(0,200,150,0.15)' : 'rgba(0,212,255,0.1)',
-              border: `1px solid ${copied ? 'rgba(0,200,150,0.3)' : 'rgba(0,212,255,0.2)'}`,
+              background: copied ? 'rgba(127,217,122,0.15)' : 'rgba(181,242,61,0.1)',
+              border: `1px solid ${copied ? 'rgba(127,217,122,0.3)' : 'rgba(181,242,61,0.2)'}`,
               borderRadius: 8, padding: '6px 12px',
-              cursor: 'pointer', color: copied ? '#00c896' : '#00d4ff',
+              cursor: 'pointer', color: copied ? '#7FD97A' : '#B5F23D',
               display: 'inline-flex', alignItems: 'center', gap: 6,
               fontSize: 12, fontWeight: 600, transition: 'all 0.2s',
             }}
@@ -184,7 +184,7 @@ export default function ShareModal({ file, onClose }) {
               background: 'rgba(255,255,255,0.05)',
               border: '1px solid rgba(255,255,255,0.1)',
               borderRadius: 10, padding: '10px',
-              color: '#e2e8f0', fontSize: 13, fontWeight: 600,
+              color: '#F4F4F0', fontSize: 13, fontWeight: 600,
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               cursor: 'pointer', transition: 'background 0.2s'
             }}

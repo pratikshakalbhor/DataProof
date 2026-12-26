@@ -2,6 +2,23 @@ import { useState, useRef, useEffect } from 'react';
 import { Settings, ExternalLink, ShieldCheck, Cpu, LogOut, Copy, Check, Menu } from 'lucide-react';
 import NotificationDropdown from './NotificationDropdown';
 
+function BrandMark({ size = 28 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style={{ flexShrink: 0, display: 'block' }}>
+      <defs>
+        <linearGradient id="dpShieldTop" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#C6F05A" />
+          <stop offset="100%" stopColor="#8FB82A" />
+        </linearGradient>
+      </defs>
+      <path d="M20 3.5L33 8.5V18.5C33 26.5 27.6 32.8 20 36.5C12.4 32.8 7 26.5 7 18.5V8.5L20 3.5Z" fill="url(#dpShieldTop)" fillOpacity="0.16" stroke="#B5F23D" strokeWidth="1.4"/>
+      <path d="M14 14.5H22.2L26 18.2V28.5H14V14.5Z" fill="#101010" stroke="#B5F23D" strokeWidth="1.2" strokeLinejoin="round"/>
+      <path d="M22.2 14.5V18.2H26" stroke="#B5F23D" strokeWidth="1.2" strokeLinejoin="round"/>
+      <path d="M17 22.2L19.2 24.4L23.2 20.2" stroke="#B5F23D" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  );
+}
+
 export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuClick }) {
   const [showSettings, setShowSettings] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -26,73 +43,67 @@ export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuC
 
 
   return (
-    <header className="topbar" style={{ padding: '0 20px', height: '64px', gap: 12 }}>
+    <header className="topbar">
       {/* Mobile Toggle */}
       <button 
         className="mobile-menu-btn"
         onClick={onMenuClick}
+        aria-label="Open menu"
         style={{
           background: 'transparent', border: 'none', color: 'var(--text-secondary)',
           display: 'none', alignItems: 'center', justifyContent: 'center',
-          cursor: 'pointer', padding: 4
+          cursor: 'pointer', padding: 4, marginRight: 4, flexShrink: 0
         }}
       >
         <Menu size={20} />
       </button>
 
-      {/* Left — Breadcrumb */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-        <div className="topbar-icon" style={{ 
-          width: 18, height: 18, 
-          overflow: 'hidden', 
-          borderRadius: '3px',
-          border: '1px solid var(--border)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center'
-        }}>
-          <img src="/logo.jpg" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      {/* Left — Brand + page context */}
+      <div className="topbar-left">
+        <div className="topbar-brand">
+          <div className="topbar-brand-mark">
+            <BrandMark size={30} />
+          </div>
+          <div className="topbar-brand-name">DataProof</div>
         </div>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ 
-            fontSize: 14, 
-            fontWeight: 800, 
-            color: 'var(--text-primary)', 
-            lineHeight: 1,
-            letterSpacing: '-0.01em',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap'
-          }}>
+
+        <div className="topbar-divider topbar-divider-brand" aria-hidden="true" />
+
+        <div className="topbar-page-meta">
+          <div className="topbar-page-title">
             {pageTitle}
           </div>
-          <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            DataProof Forensic Node
+          <div className="topbar-page-subtitle">
+            Forensic Node
           </div>
         </div>
       </div>
 
       {/* Right Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+      <div className="topbar-right">
         
         {/* Network Badge */}
-        <div className="sim-badge" style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)', borderRadius: 20, padding: '5px 12px', fontSize: 11, color: 'var(--text-secondary)' }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent-teal)', animation: 'pulse 2s infinite' }} />
-          Sepolia Testnet
+        <div className="sim-badge topbar-network-badge">
+          <span className="topbar-network-dot" />
+          <span className="topbar-network-label">Sepolia Testnet</span>
+          <span className="topbar-network-label-short">Sepolia</span>
         </div>
 
         {/* Notifications */}
         <NotificationDropdown walletAddress={walletAddress} />
 
         {/* Settings Gear */}
-        <div style={{ position: 'relative' }} ref={settingsRef}>
+        <div style={{ position: 'relative', flexShrink: 0 }} ref={settingsRef}>
           <button
             onClick={() => setShowSettings(!showSettings)}
+            aria-label="Settings"
             style={{
               width: 36, height: 36, borderRadius: 'var(--r-md)',
               border: '1px solid var(--border)',
-              background: showSettings ? 'rgba(0,212,255,0.08)' : 'transparent',
-              color: showSettings ? 'var(--accent-cyan)' : 'var(--text-secondary)',
+              background: showSettings ? 'rgba(181,242,61,0.08)' : '#141414',
+              color: showSettings ? 'var(--lime)' : 'var(--text-secondary)',
               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.2s'
+              transition: 'all 0.2s', flexShrink: 0
             }}
           >
             <Settings size={18} />
@@ -102,15 +113,14 @@ export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuC
           {showSettings && (
             <div style={{
               position: 'absolute', top: 'calc(100% + 12px)', right: 0,
-              width: 300, background: 'var(--bg-card)', border: '1px solid var(--border)',
+              width: 300, maxWidth: 'calc(100vw - 24px)', background: 'var(--bg-card)', border: '1px solid var(--border)',
               borderRadius: '16px', boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
-              backdropFilter: 'blur(16px)',
               zIndex: 1000, overflow: 'hidden',
               animation: 'slideInDown 0.2s ease-out'
             }}>
               <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Identity Panel</span>
-                <span style={{ fontSize: 10, color: 'var(--accent-teal)', fontWeight: 700 }}>VERIFIED</span>
+                <span style={{ fontSize: 10, color: 'var(--lime)', fontWeight: 700 }}>VERIFIED</span>
               </div>
 
               {/* Wallet Section */}
@@ -124,15 +134,15 @@ export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuC
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button onClick={copyAddress} style={{ 
                     flex: 1, padding: '6px', borderRadius: 6, border: '1px solid var(--border)', 
-                    background: 'rgba(255,255,255,0.03)', color: 'var(--text-primary)', 
+                    background: '#141414', color: 'var(--text-primary)', 
                     fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 
                   }}>
-                    {copied ? <Check size={12} color="var(--accent-teal)" /> : <Copy size={12} />}
+                    {copied ? <Check size={12} color="var(--lime)" /> : <Copy size={12} />}
                     {copied ? 'Copied!' : 'Copy Address'}
                   </button>
                   <a href={`https://sepolia.etherscan.io/address/${walletAddress}`} target="_blank" rel="noreferrer" style={{ 
                     flex: 1, padding: '6px', borderRadius: 6, border: '1px solid var(--border)', 
-                    background: 'rgba(255,255,255,0.03)', color: 'var(--text-primary)', 
+                    background: '#141414', color: 'var(--text-primary)', 
                     fontSize: 11, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 
                   }}>
                     <ExternalLink size={12} />
@@ -156,7 +166,7 @@ export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuC
                       <item.icon size={12} />
                       {item.label}
                     </div>
-                    <span style={{ color: 'var(--accent-teal)', fontWeight: 600 }}>Active</span>
+                    <span style={{ color: '#8BE08A', fontWeight: 600 }}>Active</span>
                   </div>
                 ))}
               </div>
@@ -167,13 +177,13 @@ export default function Topbar({ pageTitle, walletAddress, onDisconnect, onMenuC
                   onClick={() => { setShowSettings(false); onDisconnect(); }}
                   style={{
                     width: '100%', padding: '10px', borderRadius: 8,
-                    background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.2)',
-                    color: '#ff4444', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                    background: 'rgba(240,106,106,0.08)', border: '1px solid rgba(240,106,106,0.2)',
+                    color: '#FF8A8A', fontSize: 12, fontWeight: 700, cursor: 'pointer',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                     transition: 'all 0.2s'
                   }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,68,68,0.2)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,68,68,0.1)'}
+                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(240,106,106,0.14)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(240,106,106,0.08)'}
                 >
                   <LogOut size={14} />
                   Disconnect Wallet

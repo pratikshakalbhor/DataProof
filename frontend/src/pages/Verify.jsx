@@ -121,7 +121,7 @@ export default function Verify({ walletAddress, onNotify }) {
               alignItems: 'center', 
               gap: 8, 
               padding: '6px 14px', 
-              background: 'rgba(255, 62, 62, 0.05)', 
+              background: 'rgba(240, 106, 106, 0.06)', 
               border: '1px solid rgba(255, 62, 62, 0.15)', 
               borderRadius: '20px',
               marginBottom: 16
@@ -146,7 +146,7 @@ export default function Verify({ walletAddress, onNotify }) {
               {error && (
                 <div className="card" style={{ 
                   padding: '14px 18px', 
-                  background: 'rgba(255, 62, 62, 0.08)', 
+                  background: 'rgba(240, 106, 106, 0.08)', 
                   color: 'var(--accent-red)', 
                   border: '1px solid rgba(255, 62, 62, 0.2)', 
                   fontSize: 13,
@@ -182,9 +182,9 @@ export default function Verify({ walletAddress, onNotify }) {
                     {!vaultFile && <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Retrieve original cryptographic record from your vault.</p>}
                   </div>
                   {!vaultFile ? (
-                    <button className="btn btn-p" onClick={() => setShowVaultPick(true)} style={{ background: 'var(--accent-cyan)', color: '#000' }}>Browse Vault</button>
+                    <button className="btn btn-p" onClick={() => setShowVaultPick(true)} style={{ background: 'var(--accent-cyan)', color: '#131611' }}>Browse Vault</button>
                   ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0, 0, 0, 0.2)', padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(0, 229, 255, 0.1)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0, 0, 0, 0.18)', padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(0, 229, 255, 0.1)' }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-cyan)' }}>{vaultFile.filename}</div>
                       <button onClick={() => setVaultFile(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 16 }}>✕</button>
                     </div>
@@ -216,7 +216,7 @@ export default function Verify({ walletAddress, onNotify }) {
                       {!suspiciousFile && <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Subject for integrity analysis.</p>}
                     </div>
                     {suspiciousFile && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0, 0, 0, 0.2)', padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(0, 255, 163, 0.1)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(0, 0, 0, 0.18)', padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(0, 255, 163, 0.1)' }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-teal)' }}>{suspiciousFile.name}</div>
                         <button onClick={() => setSuspiciousFile(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}><X size={14} /></button>
                       </div>
@@ -247,13 +247,13 @@ export default function Verify({ walletAddress, onNotify }) {
                 {!vaultFile && (
                   <div style={{ 
                     position: 'absolute', inset: 0, 
-                    background: 'rgba(10, 14, 20, 0.4)', 
+                    background: 'rgba(22, 25, 22, 0.6)', 
                     backdropFilter: 'blur(4px)', 
                     borderRadius: 16, 
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    zIndex: 10, border: '1px solid rgba(255, 255, 255, 0.05)'
+                    zIndex: 10, border: '1px solid var(--border)'
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--bg-card)', padding: '10px 20px', borderRadius: '30px', border: '1px solid var(--border)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--bg-card)', padding: '10px 20px', borderRadius: '30px', border: '1px solid var(--border)', boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>
                       <Lock size={16} color="var(--accent-orange)" />
                       <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Complete Step 1 First</span>
                     </div>
@@ -266,7 +266,7 @@ export default function Verify({ walletAddress, onNotify }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
                   <div style={{ 
                     width: 36, height: 36, borderRadius: '10px', 
-                    background: vaultFile && suspiciousFile ? 'var(--accent-purple)' : 'var(--bg-active)',
+                    background: vaultFile && suspiciousFile ? '#B5F23D' : 'var(--bg-active)',
                     color: vaultFile && suspiciousFile ? '#fff' : 'var(--text-muted)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: 14, fontWeight: 800, flexShrink: 0
@@ -279,7 +279,7 @@ export default function Verify({ walletAddress, onNotify }) {
                   </div>
                 </div>
                 <motion.button 
-                  whileHover={vaultFile && suspiciousFile ? { scale: 1.01, boxShadow: '0 0 25px rgba(139, 110, 253, 0.3)' } : {}}
+                  whileHover={vaultFile && suspiciousFile ? { scale: 1.01, boxShadow: '0 0 20px rgba(181, 242, 61, 0.18)' } : {}}
                   whileTap={vaultFile && suspiciousFile ? { scale: 0.99 } : {}}
                   className="btn btn-p btn-full" 
                   disabled={!vaultFile || !suspiciousFile} 
@@ -290,7 +290,7 @@ export default function Verify({ walletAddress, onNotify }) {
                     fontSize: 14,
                     fontWeight: 800,
                     letterSpacing: '0.05em',
-                    background: vaultFile && suspiciousFile ? 'linear-gradient(135deg, var(--accent-purple), #6366f1)' : 'var(--bg-active)', 
+                    background: vaultFile && suspiciousFile ? '#B5F23D' : 'var(--bg-active)', 
                     color: vaultFile && suspiciousFile ? '#fff' : 'var(--text-muted)',
                     border: 'none'
                   }}>
@@ -323,8 +323,8 @@ export default function Verify({ walletAddress, onNotify }) {
                     <div key={i} style={{ 
                       display: 'flex', alignItems: 'center', gap: 14, 
                       padding: '14px 20px', borderRadius: 12, 
-                      background: auditStep === i + 1 ? 'rgba(0, 229, 255, 0.05)' : 'rgba(255,255,255,0.02)', 
-                      border: `1px solid ${auditStep === i + 1 ? 'rgba(0, 229, 255, 0.2)' : 'var(--border)'}`, 
+                      background: auditStep === i + 1 ? 'rgba(181, 242, 61, 0.05)' : 'rgba(255,255,255,0.02)', 
+                      border: `1px solid ${auditStep === i + 1 ? 'rgba(181, 242, 61, 0.2)' : 'var(--border)'}`, 
                       opacity: auditStep >= i + 1 ? 1 : 0.2,
                       transition: 'all 0.3s ease'
                     }}>
@@ -353,8 +353,8 @@ export default function Verify({ walletAddress, onNotify }) {
               <div className="card glass-card" style={{ 
                 padding: '40px 32px', 
                 textAlign: 'center',
-                border: `1px solid ${isValid ? 'rgba(0, 255, 163, 0.2)' : 'rgba(255, 62, 62, 0.2)'}`, 
-                background: isValid ? 'rgba(0, 255, 163, 0.02)' : 'rgba(255, 62, 62, 0.02)',
+                border: `1px solid ${isValid ? 'rgba(127, 217, 122, 0.2)' : 'rgba(240, 106, 106, 0.2)'}`, 
+                background: isValid ? 'rgba(127, 217, 122, 0.04)' : 'rgba(240, 106, 106, 0.04)',
                 position: 'relative',
                 overflow: 'hidden'
               }}>
@@ -383,13 +383,13 @@ export default function Verify({ walletAddress, onNotify }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
                   {isValid ? (
                     <>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#9CA39B', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
                         {result.message || 'Blockchain Sealed — Integrity OK'}
                       </div>
                       <div style={{ height: 1, width: 40, background: 'var(--accent-teal)', opacity: 0.3, margin: '10px 0' }}></div>
                     </>
                   ) : (
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent-red)', textTransform: 'uppercase', letterSpacing: '0.1em', background: 'rgba(255, 62, 62, 0.1)', padding: '6px 14px', borderRadius: 6, border: '1px solid rgba(255, 62, 62, 0.2)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent-red)', textTransform: 'uppercase', letterSpacing: '0.1em', background: 'rgba(240, 106, 106, 0.1)', padding: '6px 14px', borderRadius: 6, border: '1px solid rgba(255, 62, 62, 0.2)' }}>
                       {result.message || 'Security Compromise Identified'}
                     </div>
                   )}
@@ -426,7 +426,7 @@ export default function Verify({ walletAddress, onNotify }) {
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Vault Master Hash</div>
                       <div style={{ 
                         fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--accent-cyan)', wordBreak: 'break-all', 
-                        padding: '10px 14px', background: 'rgba(0,0,0,0.2)', borderRadius: 8, border: '1px solid rgba(0, 229, 255, 0.1)' 
+                        padding: '10px 14px', background: 'rgba(0,0,0,0.18)', borderRadius: 8, border: '1px solid rgba(0, 229, 255, 0.1)' 
                       }}>
                         {result.originalHash}
                       </div>
@@ -435,7 +435,7 @@ export default function Verify({ walletAddress, onNotify }) {
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Forensic Subject Hash</div>
                       <div style={{ 
                         fontSize: 11, fontFamily: 'var(--font-mono)', color: isValid ? 'var(--accent-teal)' : 'var(--accent-red)', wordBreak: 'break-all',
-                        padding: '10px 14px', background: 'rgba(0,0,0,0.2)', borderRadius: 8, border: `1px solid ${isValid ? 'rgba(0, 255, 163, 0.1)' : 'rgba(255, 62, 62, 0.1)'}`
+                        padding: '10px 14px', background: 'rgba(0,0,0,0.18)', borderRadius: 8, border: `1px solid ${isValid ? 'rgba(127, 217, 122, 0.1)' : 'rgba(240, 106, 106, 0.1)'}`
                       }}>
                         {result.currentHash}
                       </div>
@@ -446,7 +446,7 @@ export default function Verify({ walletAddress, onNotify }) {
                 {/* Intelligence Stats */}
                 <div className="card glass-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column' }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ width: 8, height: 2, background: 'var(--accent-purple)' }}></span>
+                    <span style={{ width: 8, height: 2, background: '#B5F23D' }}></span>
                     Audit Intelligence
                   </div>
                   
@@ -481,9 +481,9 @@ export default function Verify({ walletAddress, onNotify }) {
                     Line-by-Line Forensic Analysis — {result.diff.summary?.total || 0} Changes
                   </div>
                   <div style={{ 
-                    maxHeight: 300, overflowY: 'auto', background: '#05070a', 
+                    maxHeight: 300, overflowY: 'auto', background: '#141414', 
                     padding: '16px', borderRadius: 12, fontSize: 12, fontFamily: 'var(--font-mono)',
-                    border: '1px solid rgba(255,255,255,0.05)', lineHeight: 1.8
+                    border: '1px solid var(--border)', lineHeight: 1.8
                   }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '40px 1fr', gap: 0, marginBottom: 10, fontSize: 10, color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: 8 }}>
                       <div style={{ fontWeight: 800 }}>Line</div>
@@ -491,12 +491,12 @@ export default function Verify({ walletAddress, onNotify }) {
                     </div>
                     {result.diff.changes && result.diff.changes.length > 0 ? (
                       result.diff.changes.map((ch, i) => {
-                        const bgColor = ch.type === 'added' ? 'rgba(0, 255, 163, 0.08)' : 
-                                       ch.type === 'removed' ? 'rgba(255, 62, 62, 0.08)' : 
-                                       ch.type === 'modified' ? 'rgba(255, 193, 7, 0.08)' : 'transparent';
+                        const bgColor = ch.type === 'added' ? 'rgba(127, 217, 122, 0.08)' : 
+                                       ch.type === 'removed' ? 'rgba(240, 106, 106, 0.08)' : 
+                                       ch.type === 'modified' ? 'rgba(242, 180, 92, 0.1)' : 'transparent';
                         const textColor = ch.type === 'added' ? 'var(--accent-teal)' : 
                                          ch.type === 'removed' ? 'var(--accent-red)' : 
-                                         ch.type === 'modified' ? 'rgba(255, 193, 7, 1)' : 'var(--text-muted)';
+                                         ch.type === 'modified' ? '#F2B45C' : 'var(--text-muted)';
                         const icon = ch.type === 'added' ? '+' : ch.type === 'removed' ? '−' : '~';
                         
                         const content = (ch.type === 'removed' ? ch.before : ch.after) || '';
@@ -530,17 +530,17 @@ export default function Verify({ walletAddress, onNotify }) {
                   </div>
                   {result.diff.summary && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginTop: 16 }}>
-                      <div style={{ padding: 12, background: 'rgba(0, 255, 163, 0.08)', borderRadius: 8, border: '1px solid rgba(0, 255, 163, 0.2)', textAlign: 'center' }}>
+                      <div style={{ padding: 12, background: 'rgba(127, 217, 122, 0.08)', borderRadius: 8, border: '1px solid rgba(0, 255, 163, 0.2)', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Added Lines</div>
                         <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-teal)' }}>{result.diff.summary.added || 0}</div>
                       </div>
-                      <div style={{ padding: 12, background: 'rgba(255, 62, 62, 0.08)', borderRadius: 8, border: '1px solid rgba(255, 62, 62, 0.2)', textAlign: 'center' }}>
+                      <div style={{ padding: 12, background: 'rgba(240, 106, 106, 0.08)', borderRadius: 8, border: '1px solid rgba(255, 62, 62, 0.2)', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Removed Lines</div>
                         <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent-red)' }}>{result.diff.summary.removed || 0}</div>
                       </div>
-                      <div style={{ padding: 12, background: 'rgba(255, 193, 7, 0.08)', borderRadius: 8, border: '1px solid rgba(255, 193, 7, 0.2)', textAlign: 'center' }}>
+                      <div style={{ padding: 12, background: 'rgba(242, 180, 92, 0.1)', borderRadius: 8, border: '1px solid rgba(255, 193, 7, 0.2)', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Modified Lines</div>
-                        <div style={{ fontSize: 18, fontWeight: 800, color: 'rgba(255, 193, 7, 1)' }}>{result.diff.summary.modified || 0}</div>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: '#F2B45C' }}>{result.diff.summary.modified || 0}</div>
                       </div>
                       <div style={{ padding: 12, background: 'rgba(255, 255, 255, 0.03)', borderRadius: 8, border: '1px solid rgba(255, 255, 255, 0.1)', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>Total Changes</div>
@@ -575,7 +575,7 @@ export default function Verify({ walletAddress, onNotify }) {
                       <motion.button 
                         whileHover={{ scale: 1.02, background: 'rgba(139, 110, 253, 0.1)' }}
                         onClick={() => navigate('/recovery')}
-                        style={{ padding: '12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--accent-purple)', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' }}>
+                        style={{ padding: '12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', color: 'var(--lime)', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' }}>
                         <Activity size={14} /> Open Recovery Hub
                       </motion.button>
                       <motion.button 
@@ -608,7 +608,7 @@ export default function Verify({ walletAddress, onNotify }) {
               <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 20, width: '100%', maxWidth: 500, maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
                 <div style={{ padding: 20, borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ margin: 0 }}>Select Record</h3>
-                  <button onClick={() => setShowVaultPick(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
+                  <button onClick={() => setShowVaultPick(false)} style={{ background: 'none', border: 'none', color: '#131611', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto', padding: 12 }}>
                   {vaultFiles.map(f => (

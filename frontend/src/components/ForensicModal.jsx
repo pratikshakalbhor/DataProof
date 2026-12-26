@@ -19,8 +19,8 @@ function RiskRing({ score, level }) {
   const circ = 2 * Math.PI * r;
   const fill = circ - (score / 100) * circ;
   const colors = {
-    SECURE:'#14b8a6', LOW:'#f59e0b', MEDIUM:'#f97316',
-    HIGH:'#ef4444', CRITICAL:'#dc2626',
+    SECURE:'#B5F23D', LOW:'#F2B45C', MEDIUM:'#f97316',
+    HIGH:'#F06A6A', CRITICAL:'#E05A5A',
   };
   const color = colors[level] || colors.SECURE;
   return (
@@ -84,7 +84,7 @@ function computeWordDiff(oldStr, newStr) {
 // ── Render text with word highlights ─────────────────────────
 function HighlightedText({ text, otherText, side }) {
   if (!text || !otherText) {
-    return <span style={{color: '#94a3b8'}}>{text}</span>;
+    return <span style={{color: '#9CA39B'}}>{text}</span>;
   }
 
   // We always want to compare orig vs tamp
@@ -99,7 +99,7 @@ function HighlightedText({ text, otherText, side }) {
       {wordDiff.map((item, idx) => {
         // Unchanged text looks the same on both sides
         if (item.type === 'same') {
-          return <span key={idx} style={{color:'#cbd5e1'}}>{item.word}</span>;
+          return <span key={idx} style={{color:'#D5DDD0'}}>{item.word}</span>;
         }
 
         // LEFT PANEL (Original): Highlight words that were removed/changed
@@ -138,7 +138,7 @@ function HighlightedText({ text, otherText, side }) {
         if (side === 'orig' && item.type === 'added') return null;
         if (side === 'tamp' && item.type === 'removed') return null;
 
-        return <span key={idx} style={{color:'#cbd5e1'}}>{item.word}</span>;
+        return <span key={idx} style={{color:'#D5DDD0'}}>{item.word}</span>;
       })}
     </>
   );
@@ -172,15 +172,15 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
         border:'1px solid rgba(234,179,8,.25)',
         borderRadius:10, padding:'12px 16px', marginBottom:14,
       }}>
-        <div style={{fontSize:11, fontWeight:800, color:'#facc15',
+        <div style={{fontSize:11, fontWeight:800, color:'#F6C57A',
           textTransform:'uppercase', letterSpacing:'.08em', marginBottom:6}}>
           ⚠️ Forensic Analysis Summary
         </div>
-        <p style={{color:'#cbd5e1', fontSize:12, lineHeight:1.7, margin:0}}>
-          Blockchain integrity check <strong style={{color:'#f87171'}}>failed</strong>.{' '}
-          <strong style={{color:'#f87171', background:'rgba(239,68,68,.2)',
+        <p style={{color:'#D5DDD0', fontSize:12, lineHeight:1.7, margin:0}}>
+          Blockchain integrity check <strong style={{color:'#FF8A8A'}}>failed</strong>.{' '}
+          <strong style={{color:'#FF8A8A', background:'rgba(240,106,106,.2)',
             padding:'1px 5px', borderRadius:3}}>Red strikethrough</strong> = removed words,{' '}
-          <strong style={{color:'#6ee7b7', background:'rgba(20,184,166,.2)',
+          <strong style={{color:'#6ee7b7', background:'rgba(181,242,61,.2)',
             padding:'1px 5px', borderRadius:3}}>Green highlight</strong> = added/changed words.
         </p>
       </div>
@@ -188,13 +188,13 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
       {/* Stats */}
       <div style={{display:'flex', gap:10, marginBottom:12, flexWrap:'wrap', alignItems:'center'}}>
         <span style={{fontSize:11, fontWeight:700, padding:'3px 10px', borderRadius:20,
-          background:'rgba(239,68,68,.15)', color:'#f87171',
-          border:'1px solid rgba(239,68,68,.3)'}}>
+          background:'rgba(240,106,106,.15)', color:'#FF8A8A',
+          border:'1px solid rgba(240,106,106,.3)'}}>
           {diffLines.length} line{diffLines.length!==1?'s':''} changed
         </span>
         <span style={{fontSize:11, fontWeight:700, padding:'3px 10px', borderRadius:20,
-          background:'rgba(20,184,166,.1)', color:'#14b8a6',
-          border:'1px solid rgba(20,184,166,.3)'}}>
+          background:'rgba(181,242,61,.1)', color:'#B5F23D',
+          border:'1px solid rgba(181,242,61,.3)'}}>
           {origLines.length} → {tampLines.length} lines total
         </span>
 
@@ -207,7 +207,7 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
             <button key={t.key} onClick={()=>setViewMode(t.key)} style={{
               padding:'4px 12px', borderRadius:7, border:'none', cursor:'pointer',
               background: viewMode===t.key ? 'rgba(255,255,255,.1)' : 'transparent',
-              color: viewMode===t.key ? '#e2e8f0' : '#64748b',
+              color: viewMode===t.key ? '#F4F4F0' : '#6F7770',
               fontSize:11, fontWeight:600, fontFamily:'inherit',
             }}>{t.label}</button>
           ))}
@@ -217,35 +217,35 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
       {/* ── SIDE BY SIDE VIEW ── */}
       {viewMode === 'side' && (
         <div style={{
-          border:'1px solid #1e293b', borderRadius:10, overflow:'hidden',
+          border:'1px solid #101010', borderRadius:10, overflow:'hidden',
           display:'flex', flexDirection:'column', height:'60vh',
         }}>
           {/* Headers */}
           <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', flexShrink:0}}>
             <div style={{
               padding:'8px 14px',
-              background:'rgba(20,184,166,.08)',
-              borderBottom:'1px solid rgba(20,184,166,.2)',
-              borderRight:'1px solid #1e293b',
+              background:'rgba(181,242,61,.08)',
+              borderBottom:'1px solid rgba(181,242,61,.2)',
+              borderRight:'1px solid #101010',
             }}>
-              <div style={{fontSize:10, fontWeight:800, color:'#14b8a6',
+              <div style={{fontSize:10, fontWeight:800, color:'#B5F23D',
                 textTransform:'uppercase', letterSpacing:'.08em'}}>
                 ✅ Original (Blockchain Sealed)
               </div>
-              <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
+              <div style={{fontSize:9, color:'#5F675F', fontFamily:'monospace', marginTop:2}}>
                 {origName}
               </div>
             </div>
             <div style={{
               padding:'8px 14px',
-              background:'rgba(239,68,68,.06)',
-              borderBottom:'1px solid rgba(239,68,68,.2)',
+              background:'rgba(240,106,106,.06)',
+              borderBottom:'1px solid rgba(240,106,106,.2)',
             }}>
-              <div style={{fontSize:10, fontWeight:800, color:'#ef4444',
+              <div style={{fontSize:10, fontWeight:800, color:'#F06A6A',
                 textTransform:'uppercase', letterSpacing:'.08em'}}>
                 🔴 Tampered (Modified)
               </div>
-              <div style={{fontSize:9, color:'#475569', fontFamily:'monospace', marginTop:2}}>
+              <div style={{fontSize:9, color:'#5F675F', fontFamily:'monospace', marginTop:2}}>
                 {tampName}
               </div>
             </div>
@@ -264,17 +264,17 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
                 <div key={i} style={{
                   display:'grid', gridTemplateColumns:'1fr 1fr',
                   borderBottom:'1px solid #0f1f2e',
-                  ...(isCurrent && { outline:'2px solid #00d4ff', outlineOffset:'-2px' }),
+                  ...(isCurrent && { outline:'2px solid #B5F23D', outlineOffset:'-2px' }),
                 }}>
                   {/* Original cell */}
                   <div style={{
                     padding:'6px 14px 6px 10px',
-                    borderRight:'1px solid #1e293b',
-                    background: changed ? 'rgba(239,68,68,.05)' : 'transparent',
+                    borderRight:'1px solid #101010',
+                    background: changed ? 'rgba(240,106,106,.05)' : 'transparent',
                     display:'flex', gap:8, alignItems:'flex-start',
                   }}>
                     <span style={{
-                      fontSize:9, color:'#334155', fontFamily:'monospace',
+                      fontSize:9, color:'#303030', fontFamily:'monospace',
                       minWidth:24, paddingTop:2, flexShrink:0, userSelect:'none',
                     }}>{i+1}</span>
                     <span style={{
@@ -285,18 +285,18 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
                       {changed ? (
                         <HighlightedText text={o} otherText={t} side="orig"/>
                       ) : (
-                        <span style={{color:'#94a3b8'}}>{o}</span>
+                        <span style={{color:'#9CA39B'}}>{o}</span>
                       )}
                     </span>
                   </div>
                   {/* Tampered cell */}
                   <div style={{
                     padding:'6px 14px 6px 10px',
-                    background: changed ? 'rgba(20,184,166,.04)' : 'transparent',
+                    background: changed ? 'rgba(181,242,61,.04)' : 'transparent',
                     display:'flex', gap:8, alignItems:'flex-start',
                   }}>
                     <span style={{
-                      fontSize:9, color:'#334155', fontFamily:'monospace',
+                      fontSize:9, color:'#303030', fontFamily:'monospace',
                       minWidth:24, paddingTop:2, flexShrink:0, userSelect:'none',
                     }}>{i+1}</span>
                     <span style={{
@@ -307,7 +307,7 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
                       {changed ? (
                         <HighlightedText text={t} otherText={o} side="tamp"/>
                       ) : (
-                        <span style={{color:'#94a3b8'}}>{t}</span>
+                        <span style={{color:'#9CA39B'}}>{t}</span>
                       )}
                     </span>
                   </div>
@@ -322,7 +322,7 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
       {viewMode === 'lines' && (
         <div style={{display:'flex', flexDirection:'column', gap:8, maxHeight:420, overflowY:'auto'}}>
           {diffLines.length === 0 ? (
-            <div style={{textAlign:'center', padding:24, color:'#64748b', fontSize:12}}>
+            <div style={{textAlign:'center', padding:24, color:'#6F7770', fontSize:12}}>
               No line-level differences detected
             </div>
           ) : diffLines.map((dl, i) => (
@@ -331,7 +331,7 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
               transition={{delay:i*0.03}}
               style={{
                 border:'1px solid rgba(234,179,8,.25)',
-                borderLeft:'4px solid #facc15',
+                borderLeft:'4px solid #F6C57A',
                 borderRadius:8, overflow:'hidden',
                 background:'rgba(234,179,8,.04)',
               }}>
@@ -343,18 +343,18 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
               }}>
                 <span style={{
                   fontSize:9, fontWeight:800, padding:'1px 8px', borderRadius:20,
-                  background: dl.type === 'added' ? 'rgba(20,184,166,.15)'
-                    : dl.type === 'removed' ? 'rgba(239,68,68,.15)'
+                  background: dl.type === 'added' ? 'rgba(181,242,61,.15)'
+                    : dl.type === 'removed' ? 'rgba(240,106,106,.15)'
                     : 'rgba(234,179,8,.15)',
-                  color: dl.type === 'added' ? '#14b8a6'
-                    : dl.type === 'removed' ? '#ef4444'
-                    : '#facc15',
-                  border: `1px solid ${dl.type === 'added' ? 'rgba(20,184,166,.3)'
-                    : dl.type === 'removed' ? 'rgba(239,68,68,.3)'
+                  color: dl.type === 'added' ? '#B5F23D'
+                    : dl.type === 'removed' ? '#F06A6A'
+                    : '#F6C57A',
+                  border: `1px solid ${dl.type === 'added' ? 'rgba(181,242,61,.3)'
+                    : dl.type === 'removed' ? 'rgba(240,106,106,.3)'
                     : 'rgba(234,179,8,.3)'}`,
                   textTransform:'uppercase',
                 }}>{dl.type.toUpperCase()}</span>
-                <span style={{fontSize:10, color:'#64748b', fontFamily:'monospace'}}>
+                <span style={{fontSize:10, color:'#6F7770', fontFamily:'monospace'}}>
                   Line {dl.lineNum}
                 </span>
               </div>
@@ -363,11 +363,11 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
               {dl.orig !== undefined && (
                 <div style={{
                   display:'flex', gap:8, padding:'6px 12px',
-                  background:'rgba(239,68,68,.06)',
-                  borderBottom:'1px solid rgba(239,68,68,.1)',
+                  background:'rgba(240,106,106,.06)',
+                  borderBottom:'1px solid rgba(240,106,106,.1)',
                 }}>
                   <span style={{
-                    color:'#ef4444', fontWeight:800, fontSize:14,
+                    color:'#F06A6A', fontWeight:800, fontSize:14,
                     fontFamily:'monospace', flexShrink:0,
                   }}>−</span>
                   <code style={{
@@ -383,10 +383,10 @@ function LineDiffWithWordHighlight({ origText, tampText, changes, origName, tamp
               {dl.tamp !== undefined && (
                 <div style={{
                   display:'flex', gap:8, padding:'6px 12px',
-                  background:'rgba(20,184,166,.05)',
+                  background:'rgba(181,242,61,.05)',
                 }}>
                   <span style={{
-                    color:'#14b8a6', fontWeight:800, fontSize:14,
+                    color:'#B5F23D', fontWeight:800, fontSize:14,
                     fontFamily:'monospace', flexShrink:0,
                   }}>+</span>
                   <code style={{
@@ -693,16 +693,16 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
           {restored && (
             <motion.div initial={{opacity:0,y:-10}} animate={{opacity:1,y:0}}
               style={{
-                padding:'12px 18px', background:'rgba(20,184,166,.08)',
-                border:'1px solid rgba(20,184,166,.3)',
+                padding:'12px 18px', background:'rgba(181,242,61,.08)',
+                border:'1px solid rgba(181,242,61,.3)',
                 display:'flex', alignItems:'center', gap:10, flexShrink:0,
               }}>
-              <ShieldCheck size={18} color="#14b8a6"/>
+              <ShieldCheck size={18} color="#B5F23D"/>
               <div>
-                <div style={{fontSize:13, fontWeight:800, color:'#14b8a6'}}>
+                <div style={{fontSize:13, fontWeight:800, color:'#B5F23D'}}>
                   Original file restored
                 </div>
-                <div style={{fontSize:11, color:'#94a3b8', marginTop:2}}>
+                <div style={{fontSize:11, color:'#9CA39B', marginTop:2}}>
                   RESTORED_{origName} downloaded to your computer
                 </div>
               </div>
@@ -748,7 +748,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                     {data.textOnlyFallback && (
                       <div style={{
                         padding:'10px 14px', marginBottom:12, borderRadius:10,
-                        background:'rgba(245,158,11,.10)', border:'1px solid rgba(245,158,11,.35)',
+                        background:'rgba(242,180,92,.10)', border:'1px solid rgba(242,180,92,.35)',
                         color:'#fcd34d', fontSize:12, fontWeight:700
                       }}>
                         Text-only comparison fallback (stored extracted texts). Original/tampered binary file was unavailable, so this view uses persisted text evidence.
@@ -758,21 +758,21 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                       <div style={{
                         display:'flex', alignItems:'center', gap:10,
                         padding:'10px 16px', marginBottom:10,
-                        background:'rgba(0,212,255,.08)',
-                        border:'1px solid rgba(0,212,255,.2)',
+                        background:'rgba(181,242,61,.08)',
+                        border:'1px solid rgba(181,242,61,.2)',
                         borderRadius:10,
                       }}>
                         <button onClick={goToPrevChange} disabled={currentChange === 0} style={{
                           padding:'6px 14px', borderRadius:8, border:'1px solid rgba(255,255,255,.15)',
-                          background:'rgba(255,255,255,.08)', color:'#e2e8f0', cursor:'pointer',
+                          background:'rgba(255,255,255,.06)', color:'#F4F4F0', cursor:'pointer',
                           fontSize:12, fontWeight:700,
                         }}>◀ Previous Change</button>
-                        <span style={{fontSize:11, color:'#64748b', fontFamily:'monospace'}}>
+                        <span style={{fontSize:11, color:'#6F7770', fontFamily:'monospace'}}>
                           Change {currentChange + 1} of {changes.length}
                         </span>
                         <button onClick={goToNextChange} disabled={currentChange >= changes.length - 1} style={{
                           padding:'6px 14px', borderRadius:8, border:'1px solid rgba(255,255,255,.15)',
-                          background:'rgba(255,255,255,.08)', color:'#e2e8f0', cursor:'pointer',
+                          background:'rgba(255,255,255,.06)', color:'#F4F4F0', cursor:'pointer',
                           fontSize:12, fontWeight:700,
                         }}>Next Change ▶</button>
                       </div>
@@ -781,16 +781,16 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                       <div style={{textAlign:'center', padding:40}}>
                         <div style={{
                           width:56, height:56, borderRadius:'50%',
-                          background:'rgba(245,158,11,.12)',
+                          background:'rgba(242,180,92,.12)',
                           display:'flex', alignItems:'center', justifyContent:'center',
                           margin:'0 auto 16px',
                         }}>
-                          <FileSearch size={28} color="#f59e0b"/>
+                          <FileSearch size={28} color="#F2B45C"/>
                         </div>
-                        <h3 style={{color:'#f59e0b', fontSize:15, fontWeight:700, marginBottom:8}}>
+                        <h3 style={{color:'#F2B45C', fontSize:15, fontWeight:700, marginBottom:8}}>
                           No modified document available for comparison.
                         </h3>
-                        <p style={{color:'#94a3b8', fontSize:12, lineHeight:1.7,
+                        <p style={{color:'#9CA39B', fontSize:12, lineHeight:1.7,
                           maxWidth:420, margin:'0 auto'}}>
                           {data.tamperedMessage ||
                             'The original document is secured and verified. Upload a modified copy on the Verify page to generate a diff.'}
@@ -811,7 +811,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         totalChanges={changes?.length || 0}
                       />
                     ) : (
-                      <div style={{textAlign:'center', padding:40, color:'#64748b', fontSize:12}}>
+                      <div style={{textAlign:'center', padding:40, color:'#6F7770', fontSize:12}}>
                         📄 Text extraction unavailable. Use Preview tab.
                       </div>
                     )}
@@ -826,7 +826,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         <span className="forensic-preview-dot"/>
                         <span className="forensic-preview-label-text">ORIGINAL SECURED FILE</span>
                         <span style={{marginLeft:'auto', fontSize:9, fontWeight:800,
-                          background:'rgba(20,184,166,.15)', color:'#14b8a6',
+                          background:'rgba(181,242,61,.15)', color:'#B5F23D',
                           padding:'2px 8px', borderRadius:4}}>
                           ✅ BLOCKCHAIN SEALED
                         </span>
@@ -835,8 +835,8 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         {origClean
                           ? <pre>{origClean}</pre>
                           : <div className="binary-evidence-card">
-                              <Shield size={24} color="#38bdf8" style={{marginBottom:10}}/>
-                              <div style={{fontSize:12, color:'#94a3b8'}}>
+                              <Shield size={24} color="#B5F23D" style={{marginBottom:10}}/>
+                              <div style={{fontSize:12, color:'#9CA39B'}}>
                                 Text unavailable — use Diff tab
                               </div>
                             </div>
@@ -844,7 +844,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                       </div>
                     </div>
 
-                    <div style={{width:1, background:'rgba(239,68,68,.2)',
+                    <div style={{width:1, background:'rgba(240,106,106,.2)',
                       margin:'0 4px', flexShrink:0}}/>
 
                     <div className="forensic-preview-pane modified">
@@ -853,9 +853,9 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         <span className="forensic-preview-label-text">TAMPERED FILE</span>
                         {!data.tamperedAvailable
                           ? <span style={{marginLeft:'auto', fontSize:9, fontWeight:800,
-                              color:'#f59e0b'}}>NOT YET AVAILABLE</span>
+                              color:'#F2B45C'}}>NOT YET AVAILABLE</span>
                           : <span style={{marginLeft:'auto', fontSize:9, fontWeight:800,
-                              background:'rgba(239,68,68,.15)', color:'#ef4444',
+                              background:'rgba(240,106,106,.15)', color:'#F06A6A',
                               padding:'2px 8px', borderRadius:4}}>
                               🔴 MODIFIED
                             </span>
@@ -865,18 +865,18 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                         {!data.tamperedAvailable
                           ? <div style={{display:'flex', alignItems:'center',
                               justifyContent:'center', minHeight:200,
-                              color:'#64748b', flexDirection:'column', gap:8}}>
-                              <AlertTriangle size={24} color="#f59e0b"/>
+                              color:'#6F7770', flexDirection:'column', gap:8}}>
+                              <AlertTriangle size={24} color="#F2B45C"/>
                               <div style={{fontSize:12, textAlign:'center', lineHeight:1.6}}>
                                 No tampered version yet.<br/>
-                                Use <strong style={{color:'#e2e8f0'}}>Verify</strong> with modified file.
+                                Use <strong style={{color:'#F4F4F0'}}>Verify</strong> with modified file.
                               </div>
                             </div>
                           : tampClean
                             ? <pre>{tampClean}</pre>
                             : <div className="binary-evidence-card">
-                                <Shield size={24} color="#ef4444" style={{marginBottom:10}}/>
-                                <div style={{fontSize:12, color:'#94a3b8'}}>
+                                <Shield size={24} color="#F06A6A" style={{marginBottom:10}}/>
+                                <div style={{fontSize:12, color:'#9CA39B'}}>
                                   Text unavailable — use Diff tab
                                 </div>
                               </div>
@@ -959,7 +959,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                       type="file"
                       accept=".docx,.pdf,.txt,.md,.png,.jpg,.jpeg"
                       onChange={(e)=>{ setReattachFile(e.target.files?.[0] || null); setReattachMsg(''); }}
-                      style={{maxWidth:220,color:'#cbd5e1',fontSize:12}}
+                      style={{maxWidth:220,color:'#D5DDD0',fontSize:12}}
                     />
                     <motion.button whileHover={{scale:1.03}} whileTap={{scale:0.97}}
                       disabled={reattaching || !reattachFile} onClick={handleReattachOriginal} className="btn-restore">
@@ -967,7 +967,7 @@ export default function ForensicModal({ fileId, filename, onClose, onRestored })
                     </motion.button>
                   </div>
                 )}
-                {reattachMsg && <span style={{fontSize:12,color:reattachMsg.startsWith('Reattach failed')||reattachMsg.startsWith('Select') ? '#f87171' : '#34d399',maxWidth:420}}>{reattachMsg}</span>}
+                {reattachMsg && <span style={{fontSize:12,color:reattachMsg.startsWith('Reattach failed')||reattachMsg.startsWith('Select') ? '#FF8A8A' : '#34d399',maxWidth:420}}>{reattachMsg}</span>}
                 {canRestore && (
                   <motion.button whileHover={{scale:1.03}} whileTap={{scale:0.97}}
                     disabled={restoring} onClick={handleRestore} className="btn-restore">
