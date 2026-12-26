@@ -63,6 +63,18 @@ export async function sha256Bytes(data) {
 
 const coder = AbiCoder.defaultAbiCoder();
 
+export function normalizeBytes32(value, label = 'bytes32') {
+  if (typeof value !== 'string') {
+    throw new Error(`Invalid ${label}: expected hex string`);
+  }
+  let hex = value.trim().toLowerCase();
+  if (hex.startsWith('0x')) hex = hex.slice(2);
+  if (!/^[0-9a-f]{64}$/.test(hex)) {
+    throw new Error(`Invalid ${label}: expected 32-byte hex value`);
+  }
+  return '0x' + hex;
+}
+
 /**
  * Compute a Merkle leaf hash matching the Solidity convention:
  *   keccak256(abi.encode(docHash(bytes32), certId(string), issuer(address),
@@ -72,14 +84,15 @@ const coder = AbiCoder.defaultAbiCoder();
 export function computeLeaf(docHash, certId, issuer, batchId, chainId, contractAddress) {
   const encoded = coder.encode(
     ["bytes32", "string", "address", "bytes32", "uint256", "address"],
-    [docHash, certId, issuer, batchId, Number(chainId), contractAddress]
+    [normalizeBytes32(docHash, 'docHash'), certId, issuer, normalizeBytes32(batchId, 'batchId'), Number(chainId), contractAddress]
   );
   return keccak256(encoded);
 }
 
 /** Normalize a 0x-hex string to lowercase. */
 function norm(h) {
-  return h.toLowerCase();
+  const v = typeof h === 'string' ? h : (h && typeof h.toString === 'function' ? h.toString() : String(h));
+  return v.toLowerCase();
 }
 
 /** keccak256 of concatenation of two 0x-hex bytes32 (abi.encodePacked). */

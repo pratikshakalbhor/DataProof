@@ -59,7 +59,13 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
     setError('');
     try {
       const { items, proofs: p } = proofs;
-      const docHashes = items.map(it => '0x' + it.hash);
+      const normalizeHash = (h) => {
+        const hex = String(h || '').trim().toLowerCase();
+        const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
+        if (!/^[0-9a-f]{64}$/.test(clean)) throw new Error('Invalid SHA-256 hash (expected 32-byte hex)');
+        return '0x' + clean;
+      };
+      const docHashes = items.map(it => normalizeHash(it.hash));
       const certIds = items.map(it => it.certId);
       const issuers = items.map(it => it.issuer);
       const tx = await registerBatchOnChain(batchId, root, docHashes, certIds, issuers);
@@ -71,7 +77,7 @@ export default function BatchRegistration({ walletAddress, onNotify }) {
         batchId,
         rootHash: root,
         documents: items.map((it, i) => ({
-          docHash: '0x' + it.hash,
+          docHash: normalizeHash(it.hash),
           certId: it.certId,
           issuer: it.issuer,
           merkleProof: p[i],
